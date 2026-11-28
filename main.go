@@ -98,6 +98,9 @@ func main() {
 		logf("run: %v", err)
 		os.Exit(1)
 	}
+	// Entry copies were handed to other programs; nothing will read them once
+	// this process is gone.
+	dropArchiveEntryCopies()
 }
 
 func initLog() {

@@ -69,15 +69,47 @@ func (AppSvc) OpenFolder(path string) error {
 	return mygo.Shell.OpenPath(path)
 }
 
-// OpenExternal opens a file with its default application.
+// OpenExternal opens a file with its default application. An archive entry
+// has no file of its own, so it is extracted first and the copy is handed to
+// the shell: "打开" on a picture inside a package has to do something.
 func (AppSvc) OpenExternal(path string) error {
 	if isRemotePath(path) {
 		return errRemoteNoExplorer
+	}
+	if isArchivePath(path) {
+		tmp, err := archiveEntryExtract(path)
+		if err != nil {
+			return err
+		}
+		return mygo.Shell.OpenPath(tmp)
 	}
 	if _, err := os.Stat(path); err != nil {
 		return err
 	}
 	return mygo.Shell.OpenPath(path)
+}
+
+// CopyFile copies a file, or an archive entry's contents, to the clipboard as
+// a real file. An entry is extracted to a temporary folder first; the shell
+// copies the file itself, so the clipboard outlives the extraction.
+func (AppSvc) CopyFile(path string) error {
+	src := path
+	if isArchivePath(path) {
+		tmp, err := archiveEntryExtract(path)
+		if err != nil {
+			return err
+		}
+		src = tmp
+	} else if isRemotePath(path) {
+		return errRemoteNoExplorer
+	} else if _, err := os.Stat(path); err != nil {
+		return err
+	}
+	data, err := transfer.FileData(src)
+	if err != nil {
+		return err
+	}
+	return mygo.Clipboard.Write(data)
 }
 
 // CopyText copies text to the Windows clipboard from the native side.

@@ -76,3 +76,75 @@ func dropArchiveVideos() {
 }
 
 const archiveVideoPrefix = "flowvision-archive-"
+
+// archiveEntryExtract writes one entry to a temporary file and returns its
+// path, leaving the file in place. Unlike archiveVideoExtract there is no
+// cleanup handle: the file is handed to another program (the shell's default
+// handler, or the clipboard) that reads it on its own schedule, so the copy
+// has to outlive this call. Files are named after the entry so the receiving
+// application shows a sensible title, and the whole set is dropped when the
+// app exits.
+func archiveEntryExtract(vpath string) (string, error) {
+	_, entry, err := archiveParts(vpath)
+	if err != nil || entry == "" {
+		return "", fmt.Errorf("不是压缩包内的文件")
+	}
+	src, err := archiveStream(vpath)
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+
+	dir, err := os.MkdirTemp("", archiveEntryPrefix+"*")
+	if err != nil {
+		return "", err
+	}
+	// The entry's own name is the last segment: the path inside the package
+	// must not become a directory tree under %TEMP%.
+	name := entry
+	if i := strings.LastIndexByte(name, '/'); i >= 0 {
+		name = name[i+1:]
+	}
+	if name == "" || name == "." || name == ".." {
+		name = "entry"
+	}
+	path := filepath.Join(dir, filepath.Base(name))
+	f, err := os.Create(path)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return "", err
+	}
+	if _, err := io.Copy(f, src); err != nil {
+		f.Close()
+		_ = os.RemoveAll(dir)
+		return "", err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.RemoveAll(dir)
+		return "", err
+	}
+	archiveEntryMu.Lock()
+	archiveEntryDirs[dir] = vpath
+	archiveEntryMu.Unlock()
+	return path, nil
+}
+
+var archiveEntryMu sync.Mutex
+var archiveEntryDirs = map[string]string{} // temp dir -> vpath
+
+// dropArchiveEntryCopies deletes every extracted entry copy. Called when the
+// app exits; the files exist only to be handed to another program.
+func dropArchiveEntryCopies() {
+	archiveEntryMu.Lock()
+	dirs := make([]string, 0, len(archiveEntryDirs))
+	for d := range archiveEntryDirs {
+		dirs = append(dirs, d)
+	}
+	archiveEntryDirs = map[string]string{}
+	archiveEntryMu.Unlock()
+	for _, d := range dirs {
+		_ = os.RemoveAll(d)
+	}
+}
+
+const archiveEntryPrefix = "flowvision-entry-"

@@ -1859,7 +1859,10 @@ func (a *App) loadViewerMedia(it *Item) {
 	a.clearViewerHover()
 	a.clearViewerFullRes()
 	a.clearViewerPendingActualSize()
-	a.releaseViewerOwnedBitmap()
+	// No recycling here: by this point Viewer.Item is already the new item, so
+	// anything still owned belongs to the item being left and was handled by
+	// the caller before it reassigned the field.
+	a.releaseViewerOwnedBitmap(false)
 	a.viewerStats = viewerLoadStats{}
 	a.viewer.Loading = true
 	a.viewer.Err = ""
@@ -2132,7 +2135,7 @@ func (a *App) closeViewer() {
 	a.clearViewerHover()
 	a.clearViewerFullRes()
 	a.clearViewerPendingActualSize()
-	a.releaseViewerOwnedBitmap()
+	a.releaseViewerOwnedBitmap(false)
 	a.clearViewerPreloadCache()
 	a.viewerKeysDown = nil
 	if a.viewer.Player != nil {
@@ -2172,14 +2175,64 @@ func (a *App) attachViewerPreview(img image.Image) int64 {
 	return time.Since(start).Milliseconds()
 }
 
-func (a *App) releaseViewerOwnedBitmap() {
+// releaseViewerOwnedBitmap drops the picture the viewer drew. Stepping is the
+// common caller, and there the bitmap is worth keeping: the image just left is
+// the neighbour the next step back will want, so it becomes a preload entry
+// instead of being thrown away and decoded again on the way back.
+//
+// recycle is false when the viewer is closing: nothing will step back, and the
+// preload cache is about to be emptied anyway.
+func (a *App) releaseViewerOwnedBitmap(recycle bool) {
 	if a.viewer.BitmapOwned && a.viewer.Bitmap != nil {
-		if a.viewerFullRes == nil || a.viewer.Bitmap != a.viewerFullRes.Bmp {
+		owned := a.viewerFullRes == nil || a.viewer.Bitmap != a.viewerFullRes.Bmp
+		if owned && recycle && a.recycleViewerBitmap(a.viewer.Bitmap) {
+			// Ownership moved to the preload cache; do not release it here.
+			a.viewer.Bitmap = nil
+			a.viewer.BitmapOwned = false
+			return
+		}
+		if owned {
 			a.viewer.Bitmap.ReleasePixels()
 		}
 	}
 	a.viewer.Bitmap = nil
 	a.viewer.BitmapOwned = false
+}
+
+// recycleViewerBitmap hands the picture the viewer is leaving to the preload
+// cache under its own key, so stepping back to it is a cache hit instead of a
+// decode. It reports whether the cache took ownership.
+//
+// Only the plain preview is recycled. A 1:1 original or a full-resolution
+// decode is a different bitmap with a different size, and putting it under the
+// preview's key would hand a later preview a picture of the wrong scale.
+func (a *App) recycleViewerBitmap(bmp *ui.Bitmap) bool {
+	it := a.viewer.Item
+	if it == nil || it.Kind != "image" || bmp == nil {
+		return false
+	}
+	if !a.viewer.Open {
+		return false
+	}
+	// The 1:1 original and the full-resolution decode are not the preview.
+	if a.viewer.OneToOne || a.viewer.FullResReady {
+		return false
+	}
+	key := viewerPreloadKey(it)
+	a.viewerPreloadMu.Lock()
+	defer a.viewerPreloadMu.Unlock()
+	if a.viewerPreload == nil {
+		a.viewerPreload = map[string]*viewerPreloadEntry{}
+	}
+	if a.viewerPreload[key] != nil {
+		// Already cached: this bitmap is a duplicate, release it normally.
+		return false
+	}
+	entry := &viewerPreloadEntry{Bmp: bmp, Bytes: viewerBitmapBytes(bmp), At: time.Now().UnixNano()}
+	a.viewerPreload[key] = entry
+	a.viewerPreloadBytes += entry.Bytes
+	a.pruneViewerPreloadLocked(viewerPreloadKey(a.viewer.Item))
+	return true
 }
 
 func (a *App) startVideoTicker(gen int) {
@@ -2318,6 +2371,11 @@ func (a *App) viewerStep(delta int) {
 	}
 	it := t.Items[idx]
 	a.cancelViewerHold()
+	// The picture being left is recycled under the key of the item it
+	// actually is, so this runs before Viewer.Item moves: recycling after the
+	// assignment would file the old bitmap under the new item's key and hand
+	// a later step the wrong picture.
+	a.releaseViewerOwnedBitmap(true)
 	// Stepping off an archive video leaves its extraction behind; the next
 	// video replaces it, and closing the viewer drops them all.
 	a.viewer.Open = true
@@ -2327,7 +2385,6 @@ func (a *App) viewerStep(delta int) {
 	a.viewer.Angle = 0
 	a.viewer.PanX = 0
 	a.viewer.PanY = 0
-	a.releaseViewerOwnedBitmap()
 	a.loadViewerMedia(it)
 	a.refresh()
 }

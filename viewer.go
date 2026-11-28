@@ -778,7 +778,7 @@ func (a *App) viewerFolderStep(dir int) {
 	a.clearViewerHover()
 	a.clearViewerFullRes()
 	a.clearViewerPendingActualSize()
-	a.releaseViewerOwnedBitmap()
+	a.releaseViewerOwnedBitmap(true)
 	if a.viewer.Player != nil {
 		a.viewer.Player.Close()
 		a.viewer.Player = nil
@@ -1319,14 +1319,33 @@ func (a *App) viewerInfoPanel(c *ui.Context, it *Item, th *ui.Theme) {
 
 		ui.Divider(c)
 		ui.Row(c).Gap(6).Children(func() {
+			// Inside an archive "定位" has nowhere to point: the entry is not
+			// a file on disk. The three actions keep their order and weight so
+			// the row does not shift, but the middle one copies the entry to
+			// the clipboard as a file instead of revealing nothing.
+			inArchive := isArchivePath(it.Path)
 			viewerInfoAction(c, th, "打开", lucide.ExternalLink, true, func() {
-				_ = (AppSvc{}).OpenExternal(it.Path)
+				if err := (AppSvc{}).OpenExternal(it.Path); err != nil {
+					a.showError(err.Error())
+				}
 			}).Grow(1)
-			viewerInfoAction(c, th, "定位", lucide.FolderOpen, false, func() {
-				_ = (AppSvc{}).Reveal(it.Path)
-			}).Grow(1)
-			viewerInfoAction(c, th, "复制", lucide.Copy, false, func() {
-				_ = (AppSvc{}).CopyText(it.Path)
+			if inArchive {
+				viewerInfoAction(c, th, "复制文件", lucide.Copy, false, func() {
+					if err := (AppSvc{}).CopyFile(it.Path); err != nil {
+						a.showError(err.Error())
+					}
+				}).Grow(1)
+			} else {
+				viewerInfoAction(c, th, "定位", lucide.FolderOpen, false, func() {
+					if err := (AppSvc{}).Reveal(it.Path); err != nil {
+						a.showError(err.Error())
+					}
+				}).Grow(1)
+			}
+			viewerInfoAction(c, th, "复制路径", lucide.Copy, false, func() {
+				if err := (AppSvc{}).CopyText(it.Path); err != nil {
+					a.showError(err.Error())
+				}
 			}).Grow(1)
 		})
 	})
