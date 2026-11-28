@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"image/color"
 	"io"
 	"os"
 	"path/filepath"
@@ -736,5 +737,83 @@ func TestViewerPreloadSkipsAcrossArchives(t *testing.T) {
 	got := a.preloadAcrossFolder(ft, 1, 2)
 	if len(got) != 1 {
 		t.Fatalf("cross-folder preload returned %d items, want 1", len(got))
+	}
+}
+
+func TestArchiveIndexIsCached(t *testing.T) {
+	// The same package is browsed repeatedly; the index must be read once and
+	// reused until the file changes.
+	forgetAllArchiveIndexes()
+	files := map[string][]byte{
+		"a.jpg":     {0xFF, 0xD8},
+		"sub/b.png": {0x89, 0x50},
+	}
+	p := writeTestZip(t, files)
+
+	opens := 0
+	prev := archiveOpenFn
+	archiveOpenFn = func(container string) (archiveReader, error) {
+		opens++
+		return prev(container)
+	}
+	defer func() {
+		archiveOpenFn = prev
+		forgetAllArchiveIndexes()
+	}()
+
+	root := archiveRootPath(p)
+	for i := 0; i < 3; i++ {
+		res := (FS{}).Browse(BrowseRequest{Path: root, Limit: 100, SkipDims: true})
+		if res.Error != "" {
+			t.Fatalf("browse %d error: %s", i, res.Error)
+		}
+	}
+	if opens != 1 {
+		t.Fatalf("container opened %d times for 3 browses, want 1", opens)
+	}
+
+	// A newer mtime invalidates: rewriting the file is a different package.
+	later := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(p, later, later); err != nil {
+		t.Fatal(err)
+	}
+	_ = (FS{}).Browse(BrowseRequest{Path: root, Limit: 100, SkipDims: true})
+	if opens != 2 {
+		t.Fatalf("container opened %d times after the file changed, want 2", opens)
+	}
+}
+
+func TestArchiveSkipDimsLeavesSizesUnread(t *testing.T) {
+	// A preload query or a viewer step needs the names, not the card aspect:
+	// inside an archive the probe decompresses a slice of every picture.
+	forgetAllArchiveIndexes()
+	defer forgetAllArchiveIndexes()
+	jpegData := encodeTestJPEG(t, 64, 48, color.RGBA{200, 100, 50, 255})
+	files := map[string][]byte{"a.jpg": jpegData, "b.jpg": jpegData}
+	p := writeTestZip(t, files)
+	root := archiveRootPath(p)
+
+	skipped := (FS{}).Browse(BrowseRequest{Path: root, Limit: 100, SkipDims: true})
+	if skipped.Error != "" {
+		t.Fatalf("browse error: %s", skipped.Error)
+	}
+	for _, it := range skipped.Items {
+		if it.Kind == "image" && it.W != 0 {
+			t.Fatalf("%s got dimensions %dx%d despite SkipDims", it.Name, it.W, it.H)
+		}
+	}
+	// The normal path still probes: the grid needs the aspect.
+	full := (FS{}).Browse(BrowseRequest{Path: root, Limit: 100})
+	if full.Error != "" {
+		t.Fatalf("browse error: %s", full.Error)
+	}
+	found := false
+	for _, it := range full.Items {
+		if it.Kind == "image" && it.W == 64 && it.H == 48 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("the normal browse did not probe dimensions")
 	}
 }

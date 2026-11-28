@@ -811,6 +811,11 @@ func (a *App) viewerFolderStep(dir int) {
 			ShowHidden: a.settings.ShowHidden,
 			ShowOther:  a.settings.ShowOther,
 			Limit:      6000,
+			// The step needs the picture list to pick the first/last from; the
+			// grid behind the viewer settles its layout when it reloads. Inside
+			// an archive the probe would decompress every picture's header
+			// between the key press and the switch.
+			SkipDims: true,
 		})
 		a.update(func() {
 			// The viewer may have closed, or another step may have started,

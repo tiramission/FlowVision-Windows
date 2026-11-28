@@ -104,6 +104,10 @@ func (a *App) preloadAcrossFolder(t *Tab, dir, n int) []*Item {
 		ShowHidden: a.settings.ShowHidden,
 		ShowOther:  a.settings.ShowOther,
 		Limit:      6000,
+		// Only the picture names matter here: nothing draws these cards, and
+		// inside an archive the dimension probe would decompress a slice of
+		// every one of them.
+		SkipDims: true,
 	})
 	if listing.Error != "" {
 		return nil

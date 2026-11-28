@@ -546,13 +546,11 @@ func archiveBrowse(req BrowseRequest) DirResult {
 		res.Parent = archiveParentPath(req.Path)
 	}
 
-	rd, err := archiveOpenFn(container)
-	if err != nil {
-		res.Error = archiveUserError(err)
-		return res
-	}
-	defer rd.close()
-	all, err := rd.list()
+	// The index is cached by container identity: the same package is browsed
+	// repeatedly (the grid, a viewer step, a preload query) and re-reading it
+	// each time was the bulk of the cost — a RAR re-walks every header on
+	// every open.
+	all, err := archiveList(container)
 	if err != nil {
 		res.Error = archiveUserError(err)
 		return res
@@ -643,7 +641,9 @@ func archiveBrowse(req BrowseRequest) DirResult {
 	}
 	res.Items = list
 	res.Total = len(list)
-	fillDimsArchive(list, 160)
+	if !req.SkipDims {
+		fillDimsArchive(list, 160)
+	}
 	res.ElapsedMS = time.Since(started).Milliseconds()
 	return res
 }

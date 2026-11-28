@@ -366,6 +366,13 @@ func renderStill(it *Item, size int) (thumbRender, error) {
 		// answer on its own.
 		return renderThumbRemote(it, size)
 	}
+	if isArchivePath(it.Path) {
+		// An archive entry has no local path either. WIC and the Shell
+		// provider would each be opened and rejected, twice per card, before
+		// the Go decoder ran: the virtual path cannot name a file to either
+		// of them. Decode the stream directly.
+		return renderThumbGo(it, size)
+	}
 	switch thumbBackendMode() {
 	case "go":
 		return renderThumbGo(it, size)

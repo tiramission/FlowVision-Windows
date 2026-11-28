@@ -248,6 +248,11 @@ type BrowseRequest struct {
 	ShowHidden bool   `json:"showHidden"`
 	ShowOther  bool   `json:"showOther"`
 	Limit      int    `json:"limit"`
+	// SkipDims skips the header probe that gives the grid its card aspect.
+	// Callers that only need the names — a preload window, a viewer step — pay
+	// nothing for dimensions nobody draws; inside an archive the probe means
+	// decompressing a slice of every picture it looks at.
+	SkipDims bool `json:"-"`
 }
 
 // DirResult is a folder listing.
