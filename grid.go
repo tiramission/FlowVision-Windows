@@ -68,11 +68,11 @@ func buildWaterfall(items []*Item, width float32, target, gap int, captions bool
 		if imgH < 48 {
 			imgH = 48
 		}
-		if it.Kind == "folder" || it.Kind == "other" {
-			// Folders and generic files have no thumbnail to show. Letting them
-			// take a full-width square turns a single-column narrow window into
-			// one giant placeholder card, so keep their preview at the current
-			// thumbnail scale instead.
+		if it.Kind == "folder" || it.Kind == "other" || it.Kind == archiveKind {
+			// Folders, generic files and archives have no thumbnail to show.
+			// Letting them take a full-width square turns a single-column
+			// narrow window into one giant placeholder card, so keep their
+			// preview at the current thumbnail scale instead.
 			limit := float32(target)
 			if it.Kind == "other" {
 				limit *= 0.68
@@ -85,9 +85,12 @@ func buildWaterfall(items []*Item, width float32, target, gap int, captions bool
 			imgH = colW * 3.2
 		}
 		cellCaptionH := captionH
-		if it.Kind == "folder" {
+		if it.Kind == "folder" || it.Kind == archiveKind {
 			// A folder has no thumbnail; its name is the only way to tell
 			// two folders apart, so keep that label even in immersive mode.
+			// An archive card is the same shape: the caption space belongs to
+			// the card face, so the name sits on it instead of floating
+			// outside the tile.
 			cellCaptionH = 33
 		}
 		col := 0
