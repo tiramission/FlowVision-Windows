@@ -455,6 +455,9 @@ func debugCommand(name, arg string) {
 	case "viewerstep":
 		i, _ := strconv.Atoi(arg)
 		app.viewerStep(i)
+	case "viewerfolderstep":
+		d, _ := strconv.Atoi(arg)
+		app.viewerFolderStep(d)
 	case "viewerzoom":
 		f, _ := strconv.ParseFloat(arg, 64)
 		app.viewerZoom(float32(f))

@@ -212,6 +212,16 @@ type Viewer struct {
 	SeekSeconds   float64
 	SeekUntil     time.Time
 	DraggingSeek  bool
+	// StepTarget names the folder or package a cross-folder step is opening.
+	// It keeps the loading canvas saying something useful between the key
+	// press and the neighbour's first picture: "正在载入…" alone could be a
+	// slow image, and the user would not know the switch was already underway.
+	StepTarget string
+	// StepGen guards one cross-folder step at a time. The browse runs in the
+	// background now, and a second press while it is under way must not start
+	// a second one — the first will land, and the list it brings decides
+	// what the next step works from.
+	StepBusy bool
 
 	HoldActive bool
 	HoldButton int
@@ -1839,6 +1849,7 @@ func (a *App) loadViewerMedia(it *Item) {
 	a.viewerStats = viewerLoadStats{}
 	a.viewer.Loading = true
 	a.viewer.Err = ""
+	a.viewer.StepTarget = ""
 	a.viewer.Bitmap = nil
 	a.viewer.BitmapOwned = false
 	a.viewer.Placeholder = a.viewerPlaceholder(it)

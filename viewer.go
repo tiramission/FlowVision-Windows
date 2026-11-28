@@ -331,7 +331,10 @@ func (a *App) viewerOverlay(c *ui.Context) {
 		}
 		return
 	}
-	if a.viewer.Item == nil {
+	if a.viewer.Item == nil && !a.viewer.StepBusy {
+		// An empty viewer is a stale one, except while a cross-folder step is
+		// opening the neighbour: the transition has no picture by design, and
+		// closing it here would cancel the step about to fill it.
 		a.closeViewer()
 		return
 	}
@@ -363,7 +366,7 @@ func (a *App) viewerOverlay(c *ui.Context) {
 				a.viewerHeader(c, it, th, false)
 				ui.Row(c).Grow(1).Children(func() {
 					a.viewerCanvas(c, it, th)
-					if a.viewer.ShowInfo {
+					if a.viewer.ShowInfo && it != nil {
 						a.viewerInfoPanel(c, it, th)
 					}
 				})
@@ -388,6 +391,13 @@ func (a *App) viewerHeader(c *ui.Context, it *Item, th *ui.Theme, floating bool)
 		bar.Background(th.Surface).BorderWidth(0, 0, 1, 0).BorderColor(th.Border.Alpha(.55))
 	}
 	bar.Children(func() {
+		if it == nil {
+			// A cross-folder step in flight: the header says what is opening
+			// instead of which picture is showing.
+			components.Icon(c, lucide.FolderOpen()).Size(15, 15).TextColor(th.TextMuted)
+			components.Text(c, "正在打开 "+a.viewer.StepTarget+"…").FontSize(13.5).FontWeight(600).SingleLine().Ellipsis("…")
+			return
+		}
 		icon := lucide.Image()
 		if it.Kind == "video" {
 			icon = lucide.Film()
@@ -456,6 +466,11 @@ func (a *App) viewerHeader(c *ui.Context, it *Item, th *ui.Theme, floating bool)
 }
 
 func (a *App) viewerShortcuts(c *ui.Context, it *Item) {
+	// Steps and escape stay alive during a cross-folder transition; the
+	// picture-bound shortcuts below need a picture to act on.
+	if it == nil {
+		return
+	}
 	c.OnWindowShortcut(0, ui.KeyLeft, func() { a.viewerStep(-1) })
 	c.OnWindowShortcut(0, ui.KeyRight, func() { a.viewerStep(1) })
 	// Ctrl+arrows carry on into the neighbouring folder, the same move the
@@ -502,6 +517,10 @@ func (a *App) viewerShortcuts(c *ui.Context, it *Item) {
 // picture is showing and how the neighbour preload is going stay on screen.
 // It reports whether anything was drawn, so the caller can skip an empty row.
 func (a *App) viewerFooter(c *ui.Context, it *Item, th *ui.Theme, floating, compact bool) bool {
+	if it == nil {
+		// No picture to control while a cross-folder step is in flight.
+		return false
+	}
 	if compact {
 		stats := a.viewerStatusItems(c)
 		if len(stats) == 0 {
@@ -729,93 +748,157 @@ func archivePartsRoot(p string) string {
 // viewerFolderStep moves the viewer into the neighbouring folder: the last
 // picture going back, the first going forward. The tab follows, so the grid
 // and the viewer stay on the same folder.
+//
+// The neighbour's listing is read in the background: for a package that
+// means opening the container and walking its index, and doing that between
+// the key press and the repaint froze the viewer on exactly the switch the
+// user was waiting for. The canvas shows the loading transition instead, and
+// the browse lands when it lands.
 func (a *App) viewerFolderStep(dir int) {
 	t := a.tab()
 	if t == nil || t.Path == "" {
+		return
+	}
+	if a.viewer.StepBusy {
+		// One neighbour at a time: the browse under way decides what the next
+		// step works from, so queueing another would only pile up work that
+		// the first result makes stale.
 		return
 	}
 	res := (FS{}).Sibling(t.Path, dir, a.settings.ShowHidden)
 	if !res.Found || res.Path == "" || strings.EqualFold(res.Path, t.Path) {
 		return
 	}
-	// List the neighbour without the asynchronous tab load: the viewer needs
-	// its pictures now, and the tab is switched in the same step. A package
-	// neighbour opens recursive by default, the same rule the grid uses.
-	listing := (FS{}).Browse(BrowseRequest{
-		Path:       res.Path,
-		Recursive:  a.settings.Recursive || isArchivePath(res.Path),
-		Sort:       t.Sort,
-		Desc:       t.Desc,
-		ShowHidden: a.settings.ShowHidden,
-		ShowOther:  a.settings.ShowOther,
-		Limit:      6000,
-	})
-	if listing.Error != "" || len(listing.Items) == 0 {
-		return
-	}
-	var media []*Item
-	for _, item := range listing.Items {
-		if isMediaKind(item.Kind) {
-			media = append(media, item)
-		}
-	}
-	if len(media) == 0 {
-		return
-	}
-	target := media[0]
-	if dir < 0 {
-		target = media[len(media)-1]
-	}
-
-	// Switch the tab first, so the grid behind the viewer already shows the
-	// folder the picture belongs to.
-	t.History = append(t.History, t.Path)
-	if len(t.History) > 40 {
-		t.History = t.History[len(t.History)-40:]
-	}
-	t.Path = res.Path
-	t.Name = displayName(res.Path)
-	t.Selected = map[string]bool{}
-	t.Anchor = ""
-	t.MultiSelect = false
-	t.pendingSelect = ""
-	// The override belongs to the place being viewed; the neighbour re-arms
-	// its own default.
-	t.RecursiveOverride = nil
-	if isArchivePath(res.Path) {
-		t.RecursiveOverride = &recursiveOverrideTrue
-	}
-	t.Scroll.Y = 0
-	t.Gen++
-	t.Loading = false
-	t.Err = ""
-	t.Result = listing
-	t.All = listing.Items
-	t.Items = listing.Items
-	a.centeredFolderTree = ""
-
-	idx := -1
-	for i, item := range listing.Items {
-		if item.ID == target.ID {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		return
-	}
+	a.viewer.StepBusy = true
+	a.viewer.StepTarget = displayName(res.Path)
+	// The transition replaces the picture immediately: the old neighbours no
+	// longer matter, the preload cache is rebuilt when the listing lands.
 	a.cancelViewerHold()
-	a.viewer.Open = true
-	a.viewer.Item = target
-	a.viewer.Index = idx
-	a.viewer.Zoom = 1
-	a.viewer.Angle = 0
-	a.viewer.PanX = 0
-	a.viewer.PanY = 0
+	a.clearViewerHover()
+	a.clearViewerFullRes()
+	a.clearViewerPendingActualSize()
 	a.releaseViewerOwnedBitmap()
-	a.loadViewerMedia(target)
-	a.persist()
+	if a.viewer.Player != nil {
+		a.viewer.Player.Close()
+		a.viewer.Player = nil
+	}
+	a.viewer.Item = nil
+	a.viewer.Bitmap = nil
+	a.viewer.BitmapOwned = false
+	a.viewer.Placeholder = nil
+	a.viewer.Player = nil
+	a.viewer.Loading = true
+	a.viewer.Err = ""
+	a.viewer.VideoReady = false
+	a.viewer.InfoReady = false
+	dropArchiveVideos()
 	a.refresh()
+
+	source := t.Path
+	history := append([]string(nil), t.History...)
+	gen := t.Gen
+	go func() {
+		listing := (FS{}).Browse(BrowseRequest{
+			Path:       res.Path,
+			Recursive:  a.settings.Recursive || isArchivePath(res.Path),
+			Sort:       t.Sort,
+			Desc:       t.Desc,
+			ShowHidden: a.settings.ShowHidden,
+			ShowOther:  a.settings.ShowOther,
+			Limit:      6000,
+		})
+		a.update(func() {
+			// The viewer may have closed, or another step may have started,
+			// while this browse was out.
+			if !a.viewer.Open || !a.viewer.StepBusy || a.viewer.StepTarget != displayName(res.Path) {
+				a.viewer.StepBusy = false
+				return
+			}
+			cur := a.tab()
+			if cur == nil || !strings.EqualFold(cur.Path, source) {
+				// The tab has moved on; this step is stale.
+				a.viewer.StepBusy = false
+				return
+			}
+			_ = gen
+			if listing.Error != "" || len(listing.Items) == 0 {
+				a.viewer.StepBusy = false
+				a.viewer.Loading = false
+				a.viewer.Err = "无法打开 " + a.viewer.StepTarget
+				a.viewer.StepTarget = ""
+				a.refresh()
+				return
+			}
+			var media []*Item
+			for _, item := range listing.Items {
+				if isMediaKind(item.Kind) {
+					media = append(media, item)
+				}
+			}
+			if len(media) == 0 {
+				a.viewer.StepBusy = false
+				a.viewer.Loading = false
+				a.viewer.Err = a.viewer.StepTarget + " 内没有图片或视频"
+				a.viewer.StepTarget = ""
+				a.refresh()
+				return
+			}
+			target := media[0]
+			idx := 0
+			if dir < 0 {
+				target = media[len(media)-1]
+			}
+			for i, item := range listing.Items {
+				if item.ID == target.ID {
+					idx = i
+					break
+				}
+			}
+
+			// Switch the tab first, so the grid behind the viewer already
+			// shows the folder the picture belongs to.
+			cur.History = history
+			cur.History = append(cur.History, source)
+			if len(cur.History) > 40 {
+				cur.History = cur.History[len(cur.History)-40:]
+			}
+			cur.Path = res.Path
+			cur.Name = displayName(res.Path)
+			cur.Selected = map[string]bool{}
+			cur.Anchor = ""
+			cur.MultiSelect = false
+			cur.pendingSelect = ""
+			// The override belongs to the place being viewed; the neighbour
+			// re-arms its own default.
+			cur.RecursiveOverride = nil
+			if isArchivePath(res.Path) {
+				cur.RecursiveOverride = &recursiveOverrideTrue
+			}
+			cur.Scroll.Y = 0
+			cur.Gen++
+			cur.Loading = false
+			cur.Err = ""
+			cur.Result = listing
+			cur.All = listing.Items
+			cur.Items = listing.Items
+			a.centeredFolderTree = ""
+
+			a.viewer.StepBusy = false
+			a.viewer.StepTarget = ""
+			a.viewer.Index = idx
+			a.viewer.Item = target
+			a.viewer.Zoom = 1
+			a.viewer.Angle = 0
+			a.viewer.PanX = 0
+			a.viewer.PanY = 0
+			if win := a.win; win != nil {
+				a.setWindowTitle(cur)
+			}
+			a.loadViewerMedia(target)
+			a.persist()
+			a.refresh()
+		})
+	}()
 }
 
 func (a *App) cancelViewerHold() {
@@ -1010,6 +1093,22 @@ func viewerCursorMoved(tracked bool, x0, y0, x, y int32) bool {
 }
 
 func (a *App) viewerCanvas(c *ui.Context, it *Item, th *ui.Theme) {
+	if it == nil {
+		// A cross-folder step in flight: the loading canvas, with the place
+		// being opened as the message. No picture exists yet.
+		ui.Box(c).Grow(1).FillHeight().Clip().Children(func() {
+			ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+				p.Fill(r, ui.Hex("#0a0a0b"), 0)
+				msg := "正在载入…"
+				if a.viewer.StepTarget != "" {
+					msg = "正在打开 " + a.viewer.StepTarget + "…"
+				}
+				w, _ := p.MeasureText(0, ui.Span{Text: msg, Size: 13})
+				drawInterfaceText(p, r.X+(r.W-w)/2, r.Y+r.H/2, msg, 13, 0, ui.RGBA(230, 230, 235, 255))
+			})
+		})
+		return
+	}
 	ui.Box(c).Grow(1).FillHeight().Clip().Children(func() {
 		canvasW, canvasH := a.viewerCanvasSize(c)
 		box := ui.Box(c).Fill().Focusable().Label("媒体查看器")
@@ -1030,7 +1129,6 @@ func (a *App) viewerCanvas(c *ui.Context, it *Item, th *ui.Theme) {
 					drawInterfaceText(p, r.X+(r.W-w)/2, r.Y+r.H/2, msg, 13, 0, ui.RGBA(230, 230, 235, 255))
 				}
 			case a.viewer.Bitmap == nil && a.viewer.Placeholder != nil:
-				p.Fill(r, ui.Hex("#0a0a0b"), 0)
 				bw, bh := a.viewer.Placeholder.Size()
 				if bw > 0 && bh > 0 {
 					fit := viewerFitScale(bw, bh, a.viewer.Angle, r.W, r.H)
@@ -1052,6 +1150,12 @@ func (a *App) viewerCanvas(c *ui.Context, it *Item, th *ui.Theme) {
 			case a.viewer.Bitmap == nil:
 				p.Fill(r, ui.Hex("#0a0a0b"), 0)
 				msg := "正在载入…"
+				if a.viewer.StepTarget != "" {
+					// A cross-folder step in flight: name the place being opened,
+					// so the wait reads as "the switch is under way" and not as
+					// "this image is slow".
+					msg = "正在打开 " + a.viewer.StepTarget + "…"
+				}
 				if a.viewer.Err != "" {
 					msg = a.viewer.Err
 				}

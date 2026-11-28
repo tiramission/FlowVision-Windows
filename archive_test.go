@@ -686,3 +686,55 @@ func TestFavoritesBreadcrumbHasNoRoot(t *testing.T) {
 		t.Fatalf("windows labels = %v", winLabels)
 	}
 }
+
+func TestViewerPreloadSkipsAcrossArchives(t *testing.T) {
+	// A package's neighbours are not prefetched: the decode would be keyed by
+	// this browse's items while the viewer enters through its own listing,
+	// and the cost used to sit on the UI thread.
+	a := newViewTestApp()
+	a.settings.Recursive = false
+
+	// Build a real package and open it in the viewer.
+	files := map[string][]byte{
+		"a.jpg": {0xFF, 0xD8},
+		"b.jpg": {0xFF, 0xD8},
+	}
+	p := writeTestZip(t, files)
+	// Headless view tests have no window; the preload path still answers
+	// through the items helper, which is what decides whether a neighbour is
+	// queued at all.
+	media := make([]*Item, 0)
+	root := archiveRootPath(p)
+	res := (FS{}).Browse(BrowseRequest{Path: root, Limit: 10, Recursive: true})
+	for _, it := range res.Items {
+		media = append(media, it)
+	}
+	if len(media) != 2 {
+		t.Fatalf("package items = %d, want 2", len(media))
+	}
+	// Point the tab at the package and ask for cross-folder neighbours.
+	a.tabs = []*Tab{{Path: root, Name: "t", Loaded: true}}
+	// The item list is what viewerPreloadItems walks; fill it from the browse.
+	a.tabs[0].Items = media
+	a.tabs[0].All = media
+	out := a.preloadAcrossFolder(a.tabs[0], 1, 2)
+	if len(out) != 0 {
+		t.Fatalf("cross-package preload returned %d items, want 0", len(out))
+	}
+	// A plain folder still preloads across (the lightweight path stays).
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "x.jpg"), []byte{0xFF, 0xD8}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "y.jpg"), []byte{0xFF, 0xD8}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ft := &Tab{Path: folder, Loaded: true}
+	ft.Items = []*Item{{ID: "x", Name: "x.jpg", Path: filepath.Join(folder, "x.jpg"), Kind: "image"}}
+	ft.All = ft.Items
+	got := a.preloadAcrossFolder(ft, 1, 2)
+	if len(got) != 1 {
+		t.Fatalf("cross-folder preload returned %d items, want 1", len(got))
+	}
+}

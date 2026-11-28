@@ -85,6 +85,13 @@ func (a *App) preloadAcrossFolder(t *Tab, dir, n int) []*Item {
 	if n <= 0 || t == nil || t.Path == "" {
 		return nil
 	}
+	if isArchivePath(t.Path) {
+		// Packages do not preload across: the neighbour's pictures would be
+		// decoded against a preload key from this browse, while the viewer
+		// enters through its own listing and misses every one of them. The
+		// switch shows its own loading transition instead.
+		return nil
+	}
 	res := (FS{}).Sibling(t.Path, dir, a.settings.ShowHidden)
 	if !res.Found || res.Path == "" || strings.EqualFold(res.Path, t.Path) {
 		return nil

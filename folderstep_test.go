@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // folderStepApp builds a tab on a folder with one image, beside another folder
@@ -28,6 +29,28 @@ func folderStepApp(t *testing.T) (a *App, here, next string) {
 	return a, here, next
 }
 
+// waitStepDone waits out the cross-folder step's background browse. The step
+// is asynchronous now — that is what keeps the package switch off the UI
+// thread — so the tests poll until the transition lands, and then until the
+// neighbour's first picture has been loaded into the viewer.
+func waitStepDone(t *testing.T, a *App) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for a.viewer.StepBusy && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if a.viewer.StepBusy {
+		t.Fatal("cross-folder step did not finish")
+	}
+	// The landed step calls loadViewerMedia, which decodes in the background
+	// when the headless test has no window to post results to… it posts them
+	// synchronously there, so a short wait for Loading to clear is enough.
+	deadline = time.Now().Add(2 * time.Second)
+	for a.viewer.Loading && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // TestViewerFolderStepGoesForward covers the step that leaves a folder: at the
 // last picture it moves into the next folder and opens its first picture, and
 // the tab follows so the grid shows the same folder.
@@ -49,6 +72,7 @@ func TestViewerFolderStepGoesForward(t *testing.T) {
 		t.Fatal("a neighbouring folder was not found")
 	}
 	a.viewerFolderStep(1)
+	waitStepDone(t, a)
 
 	if a.tab().Path != next {
 		t.Fatalf("tab stayed on %q", a.tab().Path)
@@ -81,6 +105,7 @@ func TestViewerFolderStepGoesBackward(t *testing.T) {
 		t.Fatal("no folder before this one")
 	}
 	a.viewerFolderStep(-1)
+	waitStepDone(t, a)
 
 	if a.tab().Path != here {
 		t.Fatalf("tab stayed on %q", a.tab().Path)
