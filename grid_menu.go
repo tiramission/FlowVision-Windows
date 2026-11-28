@@ -318,10 +318,14 @@ func (a *App) gridMenuEntries() []gridMenuEntry {
 				}
 			})
 		}},
-		{label: "用默认应用打开", localOnly: true, disabled: one == nil, action: func() {
+		{label: "用默认应用打开", disabled: one == nil, action: func() {
 			if one != nil {
 				path := one.Path
-				a.later(func() { _ = (AppSvc{}).OpenExternal(path) })
+				a.later(func() {
+					if err := (AppSvc{}).OpenExternal(path); err != nil {
+						a.showError(err.Error())
+					}
+				})
 			}
 		}},
 		{label: "复制路径", disabled: one == nil, action: func() {

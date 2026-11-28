@@ -69,15 +69,13 @@ func (AppSvc) OpenFolder(path string) error {
 	return mygo.Shell.OpenPath(path)
 }
 
-// OpenExternal opens a file with its default application. An archive entry
-// has no file of its own, so it is extracted first and the copy is handed to
-// the shell: "打开" on a picture inside a package has to do something.
+// OpenExternal opens a file with its default application. Neither an archive
+// entry nor a file on a share has a local file of its own, so both are copied
+// to a temporary file first and the copy is handed to the shell: "打开" on a
+// picture has to do something wherever the picture lives.
 func (AppSvc) OpenExternal(path string) error {
-	if isRemotePath(path) {
-		return errRemoteNoExplorer
-	}
-	if isArchivePath(path) {
-		tmp, err := archiveEntryExtract(path)
+	if isArchivePath(path) || isRemotePath(path) {
+		tmp, err := streamToTemp(path)
 		if err != nil {
 			return err
 		}
@@ -89,19 +87,17 @@ func (AppSvc) OpenExternal(path string) error {
 	return mygo.Shell.OpenPath(path)
 }
 
-// CopyFile copies a file, or an archive entry's contents, to the clipboard as
-// a real file. An entry is extracted to a temporary folder first; the shell
-// copies the file itself, so the clipboard outlives the extraction.
+// CopyFile copies a file, or the contents behind a virtual path, to the
+// clipboard as a real file. The entry is copied out first; the shell takes the
+// file itself, so the clipboard outlives the temporary copy.
 func (AppSvc) CopyFile(path string) error {
 	src := path
-	if isArchivePath(path) {
-		tmp, err := archiveEntryExtract(path)
+	if isArchivePath(path) || isRemotePath(path) {
+		tmp, err := streamToTemp(path)
 		if err != nil {
 			return err
 		}
 		src = tmp
-	} else if isRemotePath(path) {
-		return errRemoteNoExplorer
 	} else if _, err := os.Stat(path); err != nil {
 		return err
 	}

@@ -1319,17 +1319,18 @@ func (a *App) viewerInfoPanel(c *ui.Context, it *Item, th *ui.Theme) {
 
 		ui.Divider(c)
 		ui.Row(c).Gap(6).Children(func() {
-			// Inside an archive "定位" has nowhere to point: the entry is not
-			// a file on disk. The three actions keep their order and weight so
-			// the row does not shift, but the middle one copies the entry to
-			// the clipboard as a file instead of revealing nothing.
-			inArchive := isArchivePath(it.Path)
+			// "定位" needs a file on disk. An archive entry and a file on a
+			// share are both virtual paths with nothing for Explorer to
+			// select, so the middle action copies the file itself instead of
+			// revealing nothing. The row keeps its order and weight so it does
+			// not shift between locations.
+			noDiskPath := isArchivePath(it.Path) || isRemotePath(it.Path)
 			viewerInfoAction(c, th, "打开", lucide.ExternalLink, true, func() {
 				if err := (AppSvc{}).OpenExternal(it.Path); err != nil {
 					a.showError(err.Error())
 				}
 			}).Grow(1)
-			if inArchive {
+			if noDiskPath {
 				viewerInfoAction(c, th, "复制文件", lucide.Copy, false, func() {
 					if err := (AppSvc{}).CopyFile(it.Path); err != nil {
 						a.showError(err.Error())

@@ -77,19 +77,15 @@ func dropArchiveVideos() {
 
 const archiveVideoPrefix = "flowvision-archive-"
 
-// archiveEntryExtract writes one entry to a temporary file and returns its
-// path, leaving the file in place. Unlike archiveVideoExtract there is no
-// cleanup handle: the file is handed to another program (the shell's default
-// handler, or the clipboard) that reads it on its own schedule, so the copy
-// has to outlive this call. Files are named after the entry so the receiving
-// application shows a sensible title, and the whole set is dropped when the
-// app exits.
-func archiveEntryExtract(vpath string) (string, error) {
-	_, entry, err := archiveParts(vpath)
-	if err != nil || entry == "" {
-		return "", fmt.Errorf("不是压缩包内的文件")
-	}
-	src, err := archiveStream(vpath)
+// streamToTemp copies whatever a virtual path names — an archive entry, a file
+// on a share — to a temporary file and returns its path, leaving the file in
+// place. Unlike archiveVideoExtract there is no cleanup handle: the file is
+// handed to another program (the shell's default handler, or the clipboard)
+// that reads it on its own schedule, so the copy has to outlive this call. The
+// name is kept so the receiving application shows a sensible title, and the
+// whole set is dropped when the app exits.
+func streamToTemp(vpath string) (string, error) {
+	src, err := openPathStream(vpath)
 	if err != nil {
 		return "", err
 	}
@@ -99,16 +95,7 @@ func archiveEntryExtract(vpath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// The entry's own name is the last segment: the path inside the package
-	// must not become a directory tree under %TEMP%.
-	name := entry
-	if i := strings.LastIndexByte(name, '/'); i >= 0 {
-		name = name[i+1:]
-	}
-	if name == "" || name == "." || name == ".." {
-		name = "entry"
-	}
-	path := filepath.Join(dir, filepath.Base(name))
+	path := filepath.Join(dir, filepath.Base(tempBaseName(vpath)))
 	f, err := os.Create(path)
 	if err != nil {
 		_ = os.RemoveAll(dir)
@@ -129,11 +116,26 @@ func archiveEntryExtract(vpath string) (string, error) {
 	return path, nil
 }
 
-var archiveEntryMu sync.Mutex
-var archiveEntryDirs = map[string]string{} // temp dir -> vpath
+// tempBaseName is the file name a copy should carry. Only the last segment is
+// used: a path inside a package must not become a directory tree under %TEMP%,
+// and a share's path separators are not the local file system's.
+func tempBaseName(vpath string) string {
+	name := vpath
+	if i := strings.LastIndexAny(name, "/\\"); i >= 0 {
+		name = name[i+1:]
+	}
+	name = filepath.Base(name)
+	if name == "" || name == "." || name == ".." || name == string(filepath.Separator) {
+		return "entry"
+	}
+	return name
+}
 
-// dropArchiveEntryCopies deletes every extracted entry copy. Called when the
-// app exits; the files exist only to be handed to another program.
+var archiveEntryMu sync.Mutex
+var archiveEntryDirs = map[string]string{} // temp dir -> source path
+
+// dropArchiveEntryCopies deletes every copied-out file. Called when the app
+// exits; the files exist only to be handed to another program.
 func dropArchiveEntryCopies() {
 	archiveEntryMu.Lock()
 	dirs := make([]string, 0, len(archiveEntryDirs))

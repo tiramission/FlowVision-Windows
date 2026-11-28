@@ -980,17 +980,9 @@ func (a *App) revealSelected() {
 
 func (a *App) openSelectedExternal() {
 	if it := a.tab().selectedOne(); it != nil {
-		if isRemotePath(it.Path) {
-			a.showStatusNotice("网络位置只在应用内浏览，不能交给其他程序打开")
-			return
+		if err := (AppSvc{}).OpenExternal(it.Path); err != nil {
+			a.showError(err.Error())
 		}
-		if isArchivePath(it.Path) {
-			// An entry inside an archive has no file for another program to
-			// open; the container itself is reached through the folder above.
-			a.showStatusNotice("压缩包内的文件不能交给其他程序打开")
-			return
-		}
-		_ = (AppSvc{}).OpenExternal(it.Path)
 	}
 }
 
@@ -1788,7 +1780,8 @@ func validMediaFilter(filter string) string {
 
 // activateItem is the one place a grid tile is opened: folders and archives
 // navigate, images/videos enter the viewer, and other files go to their
-// default app.
+// default app. A file on a share or inside a package is copied out first: the
+// app can read those bytes even though Windows cannot.
 func (a *App) activateItem(it *Item) {
 	if it == nil {
 		return
@@ -1801,10 +1794,6 @@ func (a *App) activateItem(it *Item) {
 		a.goTo(archiveRootPath(it.Path), true)
 	case isMediaKind(it.Kind):
 		a.openViewer(it)
-	case isRemotePath(it.Path):
-		a.showStatusNotice("网络位置只在应用内浏览，不能交给其他程序打开")
-	case isArchivePath(it.Path):
-		a.showStatusNotice("压缩包只在应用内浏览")
 	default:
 		if err := (AppSvc{}).OpenExternal(it.Path); err != nil {
 			a.showError(err.Error())

@@ -332,13 +332,18 @@ func TestRemoteWritesAreRejected(t *testing.T) {
 		t.Fatalf("NewFolder = %v", err)
 	}
 	for name, err := range map[string]error{
-		"Reveal":       svc.Reveal(remote),
-		"OpenFolder":   svc.OpenFolder("smb://nas/photos"),
-		"OpenExternal": svc.OpenExternal(remote),
+		"Reveal":     svc.Reveal(remote),
+		"OpenFolder": svc.OpenFolder("smb://nas/photos"),
 	} {
 		if err != errRemoteNoExplorer {
 			t.Fatalf("%s = %v", name, err)
 		}
+	}
+	// OpenExternal is not a refusal any more: a remote file is copied out and
+	// handed to the shell. With no server behind this address it fails on the
+	// connection, not on the scheme.
+	if err := svc.OpenExternal(remote); err == errRemoteNoExplorer {
+		t.Fatal("OpenExternal still refuses a remote path outright")
 	}
 	// A local path must still go through: the guard is a prefix test, not a
 	// blanket refusal.
