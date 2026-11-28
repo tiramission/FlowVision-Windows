@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
+	"github.com/oneo-me/onevra/source/icons/lucide"
 )
 
 // gridMenuEntry is one row of the grid's context menu. Divider rows render
@@ -12,6 +13,11 @@ type gridMenuEntry struct {
 	shortcut string
 	disabled bool
 	divider  bool
+	// icon heads the row. A menu is scanned by column of marks first; the
+	// icon gives each command a fixed shape to find before its text is read.
+	icon *ui.SVG
+	// checked draws the check mark a setting-style entry shows when it is on.
+	checked bool
 	// write marks an entry that changes files; a network tab hides those.
 	write bool
 	// localOnly marks an entry that hands a path to Windows. Nothing outside
@@ -107,14 +113,48 @@ func (a *App) gridMenuOverlay(c *ui.Context) {
 }
 
 func (a *App) buildGridMenu(c *ui.Context, panel ui.Element) {
-	th := c.Theme()
 	entries := a.gridMenuEntries()
+	a.renderMenuRows(c, panel, entries, func() {
+		a.gridMenuOpen = false
+		a.gridMenuRefocus = true
+		a.gridFocusHandle.Focus(c)
+	})
+	closeGrid := func() {
+		a.gridMenuOpen = false
+		a.gridMenuRefocus = true
+		a.gridFocusHandle.Focus(c)
+	}
+	a.menuFocusKeyboard(c, panel, a.gridMenuFocusFirst, a.gridMenuFocusPanel, func(first, panelFocus bool) {
+		a.gridMenuFocusFirst, a.gridMenuFocusPanel = first, panelFocus
+	}, closeGrid)
+}
+
+// renderMenuRows paints one menu's rows. Both the grid's context menu and the
+// toolbar's folded menu share it: the icon column (with a setting's check
+// mark in the same slot), the label, the shortcut hint, hover and keyboard
+// behaviour, and the hairline dividers.
+func (a *App) renderMenuRows(c *ui.Context, panel ui.Element, entries []gridMenuEntry, closeMenu func()) {
+	th := c.Theme()
 	var rows []ui.Element
 	var enabled []bool
 	for _, entry := range entries {
 		if entry.divider {
-			ui.Box(c).FillWidth().Height(1).Margin(4, 8, 4, 8).
-				Background(th.Border).Shrink(0)
+			// A divider with a label is a group heading: small and muted, with
+			// a hairline above it separating it from the rows before. A bare
+			// divider keeps the plain hairline. Neither leads the menu —
+			// nothing has been separated yet.
+			if entry.label != "" && len(rows) > 0 {
+				ui.Box(c).FillWidth().Height(1).Margin(4, 8, 2, 8).
+					Background(th.Border).Shrink(0)
+				components.Text(c, entry.label).FontSize(11).FontWeight(500).
+					TextColor(th.TextMuted).Padding(4, 8, 3, 8).
+					SingleLine().Ellipsis("…")
+				continue
+			}
+			if entry.label == "" && len(rows) > 0 {
+				ui.Box(c).FillWidth().Height(1).Margin(4, 8, 4, 8).
+					Background(th.Border).Shrink(0)
+			}
 			continue
 		}
 		row := ui.ButtonBase(c).Label(entry.label).Disabled(entry.disabled).
@@ -129,6 +169,20 @@ func (a *App) buildGridMenu(c *ui.Context, panel ui.Element) {
 			row.Background(th.Text.Alpha(.05))
 		}
 		row.Children(func() {
+			// The icon column keeps its width even when a row has no icon:
+			// labels line up across the menu, and the check mark that a
+			// setting row shows lives in the same slot.
+			mark := ui.Box(c).Size(14, 14).Shrink(0).Role(ui.RoleNone)
+			switch {
+			case entry.checked:
+				mark.Children(func() {
+					components.Icon(c, lucide.Check()).Size(13, 13).TextColor(th.Accent)
+				})
+			case entry.icon != nil:
+				mark.Children(func() {
+					components.Icon(c, entry.icon).Size(14, 14).TextColor(th.TextMuted.Alpha(.9))
+				})
+			}
 			components.Text(c, entry.label).Grow(1).MinWidth(0).
 				SingleLine().Ellipsis("…").FontSize(13)
 			if entry.shortcut != "" {
@@ -137,9 +191,7 @@ func (a *App) buildGridMenu(c *ui.Context, panel ui.Element) {
 			}
 		})
 		if row.Clicked() {
-			a.gridMenuOpen = false
-			a.gridMenuRefocus = true
-			a.gridFocusHandle.Focus(c)
+			closeMenu()
 			if entry.action != nil {
 				a.later(entry.action)
 			}
@@ -147,18 +199,27 @@ func (a *App) buildGridMenu(c *ui.Context, panel ui.Element) {
 		rows = append(rows, row)
 		enabled = append(enabled, !entry.disabled)
 	}
+	a.menuRows = rows
+	a.menuEnabled = enabled
+	a.menuPanel = panel
+}
 
-	if a.gridMenuFocusFirst {
-		a.gridMenuFocusFirst = false
-		a.gridMenuFocusPanel = false
+// menuFocusKeyboard binds the arrow-key walk and the escape close for the
+// menu currently on screen. first focuses the first enabled row when the menu
+// was opened from the keyboard; panelFocus puts the panel itself in the tab
+// order when it was opened by pointer.
+func (a *App) menuFocusKeyboard(c *ui.Context, panel ui.Element, first, panelFocus bool, remember func(first, panelFocus bool), closeMenu func()) {
+	rows, enabled := a.menuRows, a.menuEnabled
+	if first {
+		remember(false, false)
 		for i, row := range rows {
 			if enabled[i] {
 				row.Focus()
 				break
 			}
 		}
-	} else if a.gridMenuFocusPanel {
-		a.gridMenuFocusPanel = false
+	} else if panelFocus {
+		remember(false, false)
 		panel.Focus()
 	}
 
@@ -172,9 +233,7 @@ func (a *App) buildGridMenu(c *ui.Context, panel ui.Element) {
 	case panel.Shortcut(0, ui.KeyEnd):
 		moveGridMenuFocusTo(rows, enabled, len(rows)-1, -1)
 	case panel.OverlayShortcut(0, ui.KeyEscape):
-		a.gridMenuOpen = false
-		a.gridMenuRefocus = true
-		a.gridFocusHandle.Focus(c)
+		closeMenu()
 	}
 }
 

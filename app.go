@@ -385,8 +385,16 @@ type App struct {
 	gridMenuFocusFirst bool
 	gridMenuFocusPanel bool
 	gridMenuRefocus    bool
-	gridMenuTabID      int
-	gridFocusHandle    ui.Handle
+	// menuRows/menuEnabled/menuPanel carry the rows of the menu being drawn
+	// between the shared renderer and its keyboard handler. One menu is on
+	// screen at a time, so a single slot is enough.
+	menuRows    []ui.Element
+	menuEnabled []bool
+	menuPanel   ui.Element
+	// 折叠菜单（工具栏「更多操作」）的状态。
+	viewMenu        viewMenu
+	gridMenuTabID   int
+	gridFocusHandle ui.Handle
 	// The selection submenu is its own overlay so it can sit above the grid
 	// menu and return to it on Escape.
 	selectMenuOpen       bool

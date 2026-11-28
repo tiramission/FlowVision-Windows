@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -1585,8 +1586,8 @@ func (a *App) viewerStatusItems(c *ui.Context) []viewerStat {
 		})
 	}
 	if text, tip := a.viewerPreloadLabel(); text != "" {
-		ready, want := a.viewerPreloadProgress()
-		stats = append(stats, viewerStat{Text: text, Tip: tip, Strong: ready < want})
+		back, backReady, fwd, fwdReady := a.viewerPreloadProgress()
+		stats = append(stats, viewerStat{Text: text, Tip: tip, Strong: backReady+fwdReady < back+fwd})
 	}
 	if a.viewer.Item != nil && a.viewer.Item.Kind == "image" {
 		// The percentage belongs with the other two: all three answer "what am I
@@ -1655,38 +1656,70 @@ func (a *App) drawViewerStatsFloat(c *ui.Context, th *ui.Theme) {
 }
 
 // viewerPreloadLabel names the neighbour preload when there is one to show.
+// The two sides are counted separately: 前后张数并不对称——当前图在第 2 张时
+// 前面只有 1 张——分开说才知道是哪一侧在补。
 func (a *App) viewerPreloadLabel() (text, tip string) {
-	ready, want := a.viewerPreloadProgress()
+	back, backReady, fwd, fwdReady := a.viewerPreloadProgress()
+	want := back + fwd
 	if want == 0 {
 		return "", ""
 	}
-	text = fmt.Sprintf("预取 %d/%d", ready, want)
+	ready := backReady + fwdReady
+	_ = ready
+	_ = want
+	// 两侧各写各的：前后张数并不对称——当前图在第 2 张时前面只有 1 张——
+	// 并成一组数就把不对称藏起来了。
+	text = fmt.Sprintf("预取 前%d/%d 后%d/%d", fwdReady, fwd, backReady, back)
 	if ready < want {
-		tip = fmt.Sprintf("正在解码前后共 %d 张的 2560 预览，已完成 %d 张；切到相邻图片时立即显示", want, ready)
+		tip = fmt.Sprintf("正在解码相邻图片的 2560 预览：往前 %d/%d，往后 %d/%d；切到相邻图片时立即显示", fwdReady, fwd, backReady, back)
 	} else {
-		tip = fmt.Sprintf("前后共 %d 张的 2560 预览已就绪，切到相邻图片时立即显示", want)
+		tip = fmt.Sprintf("往前 %d 张、往后 %d 张的 2560 预览已就绪，切到相邻图片时立即显示", fwd, back)
 	}
 	return text, tip
 }
 
 // viewerPreloadProgress counts the neighbours the window wants and the ones
-// already decoded. A picture being decoded right now is not ready yet, which is
-// what makes the counter move.
-func (a *App) viewerPreloadProgress() (ready, want int) {
-	current := ""
-	if a.viewer.Item != nil {
-		current = viewerPreloadKey(a.viewer.Item)
+// already decoded, split by side: backwards from the current picture, and
+// forwards. A picture being decoded right now is not ready yet, which is
+// what makes the counters move.
+func (a *App) viewerPreloadProgress() (back, backReady, fwd, fwdReady int) {
+	// Nothing is being prefetched when the window is zero or the feature is
+	// off: the readout disappears rather than promising work nobody started.
+	n := a.settings.ViewerPreload
+	if os.Getenv("FLOWVISION_VIEWER_PRELOAD") == "off" {
+		n = 0
+	}
+	if n <= 0 {
+		return 0, 0, 0, 0
 	}
 	a.viewerPreloadMu.Lock()
 	defer a.viewerPreloadMu.Unlock()
-	for key := range a.viewerPreloadDesired {
-		if key == current || key == "" {
+	// The window order is what viewerPreloadItems built: going back first,
+	// then forward. The desired set loses that order, so recount from the
+	// tab's list instead.
+	t := a.tab()
+	if t == nil || a.viewer.Index < 0 || a.viewer.Index >= len(t.Items) {
+		return 0, 0, 0, 0
+	}
+	for i := a.viewer.Index - 1; i >= 0 && back < n; i-- {
+		if t.Items[i].Kind != "image" {
 			continue
 		}
-		want++
+		back++
+		key := viewerPreloadKey(t.Items[i])
 		if a.viewerPreload[key] != nil {
-			ready++
+			backReady++
 		}
 	}
-	return ready, want
+	for i := a.viewer.Index + 1; i < len(t.Items) && fwd < n; i++ {
+		if t.Items[i].Kind != "image" {
+			continue
+		}
+		fwd++
+		key := viewerPreloadKey(t.Items[i])
+		if a.viewerPreload[key] != nil {
+			fwdReady++
+		}
+	}
+	return back, backReady, fwd, fwdReady
 }

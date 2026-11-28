@@ -49,6 +49,7 @@ func (a *App) view(c *ui.Context) {
 
 	a.selectionBar(c)
 	a.gridMenuOverlay(c)
+	a.viewMenuOverlay(c)
 	a.selectMenuOverlay(c)
 	a.tasksOverlay(c)
 	a.overlays(c)
@@ -926,7 +927,11 @@ func (a *App) toolbar(c *ui.Context) {
 		}
 		ui.Box(c.Key(fmt.Sprintf("search-%d", tab.ID))).Width(width).MinWidth(120).Children(func() {
 			placeholder := "搜索此文件夹"
-			if a.settings.Recursive {
+			if isArchivePath(tab.Path) {
+				placeholder = "搜索此压缩包"
+			} else if isRemotePath(tab.Path) {
+				placeholder = "搜索此远程位置"
+			} else if tab.recursive(a.settings.Recursive) {
 				placeholder = "搜索（含子文件夹）"
 			}
 			components.TextBox(c, &tab.Query, components.TextBoxOptions{
@@ -1063,65 +1068,9 @@ func (a *App) toolbar(c *ui.Context) {
 
 	// Recursive scanning, card captions and hidden files are set-and-forget
 	// options. Search, media filtering, sorting and navigation stay in the
-	// command row; secondary navigation and folder actions live here.
-	inArchive := isArchivePath(tab.Path)
-	buildViewMenu := func() {
-		more := components.IconButton(c, lucide.Ellipsis(), "更多操作", components.IconButtonPlain)
-		components.MenuButton(c, more, func(m *components.Menu) {
-			m.Group("当前文件夹", func(m *components.Menu) {
-				// Inside an archive the neighbours are archives: the sibling walk
-				// moves through the folder's containers, not its directories.
-				prevKind, nextKind := "上一文件夹", "下一文件夹"
-				if inArchive {
-					prevKind, nextKind = "上一压缩包", "下一压缩包"
-				}
-				if m.Item(prevKind).Chosen() {
-					a.later(func() { a.sibling(-1) })
-				}
-				if m.Item(nextKind).Chosen() {
-					a.later(func() { a.sibling(1) })
-				}
-				if m.Item("选择其他文件夹…").Chosen() {
-					a.later(a.pickFolder)
-				}
-			})
-			m.Group("显示选项", func(m *components.Menu) {
-				// Inside an archive the switch is the tab's temporary answer, so
-				// unchecking flattens this view without changing the global
-				// default; elsewhere it is the setting itself.
-				recTitle := "递归扫描子文件夹"
-				if inArchive {
-					recTitle = "递归展开压缩包（仅此标签页）"
-				}
-				rec := m.Item(recTitle).Checked(tab.recursive(a.settings.Recursive))
-				if rec.Chosen() {
-					if inArchive {
-						v := !tab.recursive(a.settings.Recursive)
-						tab.RecursiveOverride = &v
-					} else {
-						a.settings.Recursive = !a.settings.Recursive
-						_ = saveSettings(a.settings)
-					}
-					a.loadTab(tab, true)
-				}
-				names := m.Item("显示卡片文件名").Checked(a.settings.ShowCardNames)
-				if names.Chosen() {
-					a.settings.ShowCardNames = !a.settings.ShowCardNames
-					_ = saveSettings(a.settings)
-					a.refresh()
-				}
-				hidden := m.Item("显示隐藏文件").Checked(a.settings.ShowHidden)
-				if hidden.Chosen() {
-					a.settings.ShowHidden = !a.settings.ShowHidden
-					_ = saveSettings(a.settings)
-					a.treeGen++
-					a.treeLoaded = map[string]bool{}
-					a.treeKids = map[string][]TreeEntry{}
-					a.loadTab(tab, true)
-				}
-			})
-		})
-	}
+	// command row; secondary navigation and folder actions live here. The
+	// menu itself is the shared self-drawn one: its rows carry icons, which
+	// Onevra's Menu does not offer.
 
 	divider := func() {
 		ui.Box(c).Width(1).Height(20).Background(th.Border.Alpha(.55)).Margin(2, 6)
@@ -1182,7 +1131,7 @@ func (a *App) toolbar(c *ui.Context) {
 				t := tab
 				a.later(func() { a.loadTab(t, false) })
 			})
-		buildViewMenu()
+		a.buildViewMenuButton(c)
 		if !a.sidebar {
 			components.IconButton(c, lucide.Settings(), "设置", components.IconButtonPlain).
 				OnClick(a.openSettings)

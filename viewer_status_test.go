@@ -19,15 +19,27 @@ func viewerStripApp(t *testing.T, want int, ready int) *App {
 	a.viewer.Item = &Item{ID: "cur", Name: "cur.jpg", Kind: "image", Path: `C:\Pictures\cur.jpg`, W: 6000, H: 4000}
 	a.viewer.Bitmap = ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 8, 8)))
 
+	// The split counter walks the tab's list: two neighbours each side.
+	prev1 := &Item{ID: "p1", Name: "p1.jpg", Kind: "image", Path: `C:\Pictures\p1.jpg`}
+	prev2 := &Item{ID: "p2", Name: "p2.jpg", Kind: "image", Path: `C:\Pictures\p2.jpg`}
+	next1 := &Item{ID: "n1", Name: "n1.jpg", Kind: "image", Path: `C:\Pictures
+1.jpg`}
+	next2 := &Item{ID: "n2", Name: "n2.jpg", Kind: "image", Path: `C:\Pictures
+2.jpg`}
+	a.tabs[0].Items = []*Item{prev2, prev1, a.viewer.Item, next1, next2}
+	a.viewer.Index = 2
+	a.settings.ViewerPreload = 2
+
 	a.viewerPreloadMu.Lock()
 	a.viewerPreload = map[string]*viewerPreloadEntry{}
 	a.viewerPreloadDesired = map[string]bool{}
 	a.viewerPreloadDesired[viewerPreloadKey(a.viewer.Item)] = true
-	for i := 0; i < want; i++ {
-		key := viewerPreloadKey(&Item{ID: "n" + string(rune('a'+i)), Name: "n.jpg", Kind: "image"})
-		a.viewerPreloadDesired[key] = true
+	// want counts all four neighbours; ready marks the first `ready` of them.
+	neighbours := []*Item{next1, next2, prev1, prev2}
+	for i, it := range neighbours {
+		a.viewerPreloadDesired[viewerPreloadKey(it)] = true
 		if i < ready {
-			a.viewerPreload[key] = &viewerPreloadEntry{At: 1}
+			a.viewerPreload[viewerPreloadKey(it)] = &viewerPreloadEntry{At: 1}
 		}
 	}
 	a.viewerPreloadMu.Unlock()
@@ -40,36 +52,32 @@ func viewerStripApp(t *testing.T, want int, ready int) *App {
 func TestViewerPreloadProgressCountsNeighbours(t *testing.T) {
 	a := viewerStripApp(t, 4, 0)
 	defer a.closeViewer()
-	if ready, want := a.viewerPreloadProgress(); ready != 0 || want != 4 {
-		t.Fatalf("progress = %d/%d, want 0/4", ready, want)
+	back, backReady, fwd, fwdReady := a.viewerPreloadProgress()
+	if back != 2 || backReady != 0 || fwd != 2 || fwdReady != 0 {
+		t.Fatalf("progress back=%d/%d fwd=%d/%d, want 2/2 each with none ready", back, backReady, fwd, fwdReady)
 	}
-	if text, _ := a.viewerPreloadLabel(); text != "预取 0/4" {
+	if text, _ := a.viewerPreloadLabel(); text != "预取 前0/2 后0/2" {
 		t.Fatalf("label = %q", text)
 	}
 
+	// One ready on each side: the label shows both sides complete.
 	a.viewerPreloadMu.Lock()
-	keys := make([]string, 0, 4)
-	for key := range a.viewerPreloadDesired {
-		if key != viewerPreloadKey(a.viewer.Item) {
-			keys = append(keys, key)
-		}
-	}
-	a.viewerPreload[keys[0]] = &viewerPreloadEntry{At: 1}
-	a.viewerPreload[keys[1]] = &viewerPreloadEntry{At: 2}
+	a.viewerPreload[viewerPreloadKey(&Item{ID: "n1", Name: "n1.jpg", Kind: "image", Path: `C:\Pictures
+1.jpg`})] = &viewerPreloadEntry{At: 1}
+	a.viewerPreload[viewerPreloadKey(&Item{ID: "p1", Name: "p1.jpg", Kind: "image", Path: `C:\Pictures\p1.jpg`})] = &viewerPreloadEntry{At: 2}
 	a.viewerPreloadMu.Unlock()
 
-	if text, tip := a.viewerPreloadLabel(); text != "预取 2/4" {
+	if text, tip := a.viewerPreloadLabel(); text != "预取 前1/2 后1/2" {
 		t.Fatalf("label = %q", text)
 	} else if tip == "" {
 		t.Fatal("a pending preload has no tooltip")
 	}
 
-	// With nothing to preload the readout disappears entirely.
-	a.viewerPreloadMu.Lock()
-	a.viewerPreloadDesired = map[string]bool{}
-	a.viewerPreloadMu.Unlock()
+	// With the preload window closed the readout disappears entirely: the
+	// counter promises work only while a window exists.
+	a.settings.ViewerPreload = 0
 	if text, _ := a.viewerPreloadLabel(); text != "" {
-		t.Fatalf("label = %q with no neighbours, want nothing", text)
+		t.Fatalf("label = %q with the preload off, want nothing", text)
 	}
 }
 
@@ -88,7 +96,7 @@ func TestViewerFooterKeepsStatusWhenChromeHides(t *testing.T) {
 	if !tt.HasText("大图") {
 		t.Fatalf("the control bar lost the quality readout: %q", tt.Texts())
 	}
-	if !tt.HasText("预取 1/2") {
+	if !tt.HasText("预取 前1/2 后0/2") {
 		t.Fatalf("the control bar lost the preload readout: %q", tt.Texts())
 	}
 	// The controls themselves are there while the pointer is active.
@@ -98,7 +106,7 @@ func TestViewerFooterKeepsStatusWhenChromeHides(t *testing.T) {
 
 	a.viewer.ChromeVisible = false
 	tt.Frame()
-	if !tt.HasText("大图") || !tt.HasText("预取 1/2") {
+	if !tt.HasText("大图") || !tt.HasText("预取 前1/2 后0/2") {
 		t.Fatalf("the readouts vanished with the controls: %q", tt.Texts())
 	}
 	if tt.HasText("适合窗口 (0)") {
@@ -115,9 +123,7 @@ func TestViewerFooterIsQuietForVideos(t *testing.T) {
 	a.viewer.Immersive = true
 	a.viewer.ChromeVisible = false
 	a.viewer.Item = &Item{ID: "v", Name: "v.mp4", Kind: "video", Path: `C:\Pictures\v.mp4`}
-	a.viewerPreloadMu.Lock()
-	a.viewerPreloadDesired = map[string]bool{}
-	a.viewerPreloadMu.Unlock()
+	a.settings.ViewerPreload = 0
 
 	if len(a.viewerStatusItems(nil)) != 0 {
 		t.Fatalf("a video reported %d readouts", len(a.viewerStatusItems(nil)))
@@ -177,7 +183,7 @@ func TestViewerStatusFadesAndComesBack(t *testing.T) {
 	// Quiet for longer than the linger: the picture gets the screen back.
 	a.viewerStatusUntil = time.Now().Add(-time.Second)
 	tt.Frame()
-	if tt.HasText("大图") || tt.HasText("预取 2/2") {
+	if tt.HasText("大图") || tt.HasText("预取") {
 		t.Fatalf("the readouts stayed after the linger: %q", tt.Texts())
 	}
 
@@ -191,7 +197,7 @@ func TestViewerStatusFadesAndComesBack(t *testing.T) {
 	// A finished preload does the same.
 	a.viewerStatusUntil = time.Now().Add(-time.Second)
 	tt.Frame()
-	if tt.HasText("预取 2/2") {
+	if tt.HasText("预取") {
 		t.Fatal("the readouts did not fade a second time")
 	}
 	a.viewerPreloadMu.Lock()
@@ -201,7 +207,7 @@ func TestViewerStatusFadesAndComesBack(t *testing.T) {
 	}
 	a.viewerPreloadMu.Unlock()
 	tt.Frame()
-	if !tt.HasText("预取 0/2") {
+	if !tt.HasText("预取 前0/2 后0/2") {
 		t.Fatalf("a preload change did not reveal the readouts: %q", tt.Texts())
 	}
 }
