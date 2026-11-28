@@ -46,6 +46,9 @@ func classify(name string) (kind, ext string) {
 		return "image", ext
 	case videoExts[ext]:
 		return "video", ext
+	case archiveExts[ext]:
+		// A container browses like a folder; it is not "other".
+		return archiveKind, ext
 	}
 	return "other", ext
 }
@@ -277,6 +280,12 @@ func (FS) Browse(req BrowseRequest) DirResult {
 		}
 		return remoteBrowse(req)
 	}
+	if isArchivePath(req.Path) {
+		if req.Limit <= 0 {
+			req.Limit = 4000
+		}
+		return archiveBrowse(req)
+	}
 	started := time.Now()
 	if req.Limit <= 0 {
 		req.Limit = 4000
@@ -352,6 +361,33 @@ func (FS) Browse(req BrowseRequest) DirResult {
 				}
 				return nil
 			}
+			// An archive walks like a folder in recursive mode: its media
+			// joins the wall under its own virtual path.
+			if isArchiveFile(p) {
+				// The archive's media joins the wall under its own virtual
+				// path; the container itself stays out (it is already part
+				// of the wall through its entries).
+				if !req.ShowHidden && isHidden(p) {
+					return nil
+				}
+				for _, fe := range archiveWalkRecursive(p) {
+					vpath := fe.virtual(p)
+					kind, _ := classify(vpath)
+					if kind == "other" && !req.ShowOther {
+						continue
+					}
+					if seen[vpath] {
+						continue
+					}
+					seen[vpath] = true
+					it := items.internArchive(p, fe.entry)
+					list = append(list, it)
+					if len(list) > req.Limit {
+						return errLimitReached
+					}
+				}
+				return nil
+			}
 			if !add(p, false) {
 				return errLimitReached
 			}
@@ -403,6 +439,17 @@ func displayName(path string) string {
 	if isFavoritesPath(path) {
 		return favoritesName
 	}
+	if isArchivePath(path) {
+		container, entry, err := archiveParts(path)
+		if err != nil {
+			return archiveName
+		}
+		if entry == "" {
+			// The archive root is named by its file: "trip.zip".
+			return filepath.Base(container)
+		}
+		return filepath.Base(entry)
+	}
 	if isRemotePath(path) {
 		// The share root is named by its alias, so a tab reads "我的相册"
 		// instead of the last path segment, which is often the base folder.
@@ -425,6 +472,12 @@ func displayName(path string) string {
 func isDriveRoot(path string) bool {
 	if isFavoritesPath(path) {
 		return true
+	}
+	if isArchivePath(path) {
+		// The archive root shows the back-to-container affordance like a
+		// drive root does.
+		_, entry, err := archiveParts(path)
+		return err == nil && entry == ""
 	}
 	if isRemotePath(path) {
 		return remoteShareKey(path) == strings.TrimSuffix(path, "/")
@@ -478,6 +531,9 @@ func kindRank(k string) int {
 		return 0
 	case "video":
 		return 1
+	case archiveKind:
+		// Containers sort with the folders: they are navigation, not media.
+		return -1
 	}
 	return 2
 }
@@ -587,6 +643,15 @@ func folderInfo(dir string, showHidden bool) (media, children bool) {
 				if children {
 					break
 				}
+				continue
+			}
+			if kind == archiveKind {
+				// A container holds browsable media; it counts for the
+				// tree's media arrow even though nothing is decoded here.
+				media = true
+				if children {
+					break
+				}
 			}
 		}
 	}
@@ -609,6 +674,12 @@ func invalidateMedia(dir string) {
 func (FS) Tree(path string, showHidden bool) []TreeEntry {
 	if isFavoritesPath(path) {
 		// A virtual folder has no sub folders to walk.
+		return []TreeEntry{}
+	}
+	if isArchivePath(path) {
+		// The archive's own tree stays out of the sidebar: the archive is one
+		// row under its folder, and the breadcrumb already carries the path
+		// inside it.
 		return []TreeEntry{}
 	}
 	if isRemotePath(path) {
@@ -643,9 +714,10 @@ func (FS) Tree(path string, showHidden bool) []TreeEntry {
 // Sibling walks the disk order from path by direction (1 next, -1 previous)
 // to the nearest folder that holds images or videos.
 func (FS) Sibling(path string, direction int, showHidden bool) NavResult {
-	if isRemotePath(path) {
+	if isRemotePath(path) || isArchivePath(path) {
 		// Walking siblings would list the parent share folder per keystroke;
-		// stay put rather than turn navigation into a network round trip.
+		// stay put rather than turn navigation into a network round trip. An
+		// archive has no siblings of its own kind either.
 		return NavResult{Path: path, Found: false}
 	}
 	path = filepath.Clean(path)
@@ -691,6 +763,13 @@ func (FS) Sibling(path string, direction int, showHidden bool) NavResult {
 func (FS) Parent(path string) NavResult {
 	if isFavoritesPath(path) {
 		return NavResult{Path: path, Found: false}
+	}
+	if isArchivePath(path) {
+		parent := archiveParentPath(path)
+		if parent == path || parent == "" {
+			return NavResult{Path: path, Found: false}
+		}
+		return NavResult{Path: parent, Found: true}
 	}
 	if isRemotePath(path) {
 		parent := remoteParent(path)

@@ -17,14 +17,15 @@ import (
 const statusNoticeLinger = 2600 * time.Millisecond
 
 // tabReadOnly reports whether the active tab shows a location where write
-// actions make no sense: a remote share, or the favorites folder, whose
-// contents are references rather than a place on disk.
+// actions make no sense: a remote share, the favorites folder, whose contents
+// are references rather than a place on disk, or an archive, which no code in
+// the app can rewrite.
 func (a *App) tabReadOnly() bool {
 	t := a.tab()
 	if t == nil {
 		return false
 	}
-	return isRemotePath(t.Path) || isFavoritesPath(t.Path)
+	return isRemotePath(t.Path) || isFavoritesPath(t.Path) || isArchivePath(t.Path)
 }
 
 func (a *App) showStatusNotice(text string) {

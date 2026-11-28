@@ -571,6 +571,15 @@ func videoFrame(it *Item, size int) ([]byte, error) {
 			return nil, err
 		}
 		source = url
+	} else if isArchivePath(it.Path) {
+		// ffmpeg reads files, not streams either. This worker gets its own
+		// copy and deletes it after the frames are grabbed.
+		tmp, cleanup, err := archiveVideoExtract(it.Path)
+		if err != nil {
+			return nil, err
+		}
+		defer cleanup()
+		source = tmp
 	}
 	ff := findFFmpeg()
 	if ff == "" {

@@ -478,6 +478,11 @@ func debugCommand(name, arg string) {
 		if t != nil {
 			app.setMediaFilter(t, arg)
 		}
+	case "archivetest":
+		// archivetest=<path> 打开一个真实压缩包（调试用）。
+		if arg != "" {
+			app.goTo(archiveRootPath(arg), true)
+		}
 	case "autoimmersive":
 		if arg == "" {
 			app.settings.ViewerAutoImmersive = !app.settings.ViewerAutoImmersive

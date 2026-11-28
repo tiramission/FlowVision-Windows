@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/oneo-me/onevra/source/components"
@@ -229,6 +230,13 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Build: func(c *ui.Context) {
 								components.Switch(c, &a.draft.Recursive, "递归扫描子文件夹", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
+						},
+						{
+							ID: "archive-passwords", Title: "压缩包预设密码",
+							Description: "打开加密压缩包时按顺序尝试，一行一条",
+							Keywords:    []string{"archive", "password", "zip", "7z", "rar", "密码", "压缩包"},
+							Leading:     settingsIcon(lucide.FileArchive()),
+							Build:       a.archivePasswordsSetting,
 						},
 					},
 				},
@@ -490,6 +498,29 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 			},
 		},
 	}
+}
+
+// archivePasswordsSetting is the multiline editor for the password list. One
+// line is one password; the options carry the mode so styling matches it, and
+// Lines gives the box room for a short list.
+func (a *App) archivePasswordsSetting(c *ui.Context) {
+	box := components.TextBox(c, &a.draftArchivePasswords, components.TextBoxOptions{Multiline: true})
+	box.Label("压缩包预设密码").Placeholder("每行一条密码").Lines(4, 120).FillWidth()
+}
+
+// parseArchivePasswords splits the editor's text into the stored list. Blank
+// lines and surrounding spaces are dropped; the order is the try order.
+func parseArchivePasswords(text string) []string {
+	out := []string{}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimRight(line, "\r")
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		out = append(out, line)
+	}
+	return out
 }
 
 func (a *App) viewerHoldZoomSetting(c *ui.Context) {

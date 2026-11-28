@@ -30,6 +30,20 @@ func probeImageDims(path string) dimInfo {
 			return dimInfo{}
 		}
 		f = bytes.NewReader(head)
+	} else if isArchivePath(path) {
+		// The entry streams out of the container; the probe needs the same
+		// seekable prefix the decoder will ask for, so read it once into
+		// memory. Archive images are small next to the photos on a share.
+		rc, err := archiveStream(path)
+		if err != nil {
+			return dimInfo{}
+		}
+		defer rc.Close()
+		head, err := io.ReadAll(io.LimitReader(rc, archiveHeadBytes))
+		if err != nil {
+			return dimInfo{}
+		}
+		f = bytes.NewReader(head)
 	} else {
 		file, err := os.Open(path)
 		if err != nil {
@@ -117,6 +131,20 @@ func readExif(path string) exifData {
 	if isRemotePath(path) {
 		head := remoteHead(path)
 		if len(head) == 0 {
+			return exifData{}
+		}
+		return readExifFile(bytes.NewReader(head))
+	}
+	if isArchivePath(path) {
+		rc, err := archiveStream(path)
+		if err != nil {
+			return exifData{}
+		}
+		defer rc.Close()
+		// The EXIF segment lives at the start of the file; the prefix is
+		// enough and keeps a whole photo out of memory.
+		head, err := io.ReadAll(io.LimitReader(rc, archiveHeadBytes))
+		if err != nil {
 			return exifData{}
 		}
 		return readExifFile(bytes.NewReader(head))
@@ -456,7 +484,14 @@ func (MediaSvc) Info(id string) MediaInfo {
 		}
 	}
 	if it.Kind == "video" {
-		out.Video = probeVideoMeta(it.Path)
+		if isArchivePath(it.Path) {
+			// The sample table lives in the compressed payload; extracting the
+			// whole video for an info row is not worth it. The card shows
+			// size and extension only.
+			out.Video = fallbackVideoMeta(it.Size)
+		} else {
+			out.Video = probeVideoMeta(it.Path)
+		}
 		if out.Video.Width > 0 && out.Video.Height > 0 {
 			out.Width, out.Height = out.Video.Width, out.Video.Height
 		}

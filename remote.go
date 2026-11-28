@@ -425,10 +425,14 @@ func openItemFile(it *Item) (io.ReadCloser, error) {
 	return openPathStream(it.Path)
 }
 
-// openPathStream opens a local file or a remote share stream. A remote stream
-// keeps its request context alive until it is closed: cancelling when the open
-// call returned would abort the download before a single byte was read.
+// openPathStream opens a local file, a remote share stream, or one entry
+// inside an archive. A remote stream keeps its request context alive until it
+// is closed: cancelling when the open call returned would abort the download
+// before a single byte was read.
 func openPathStream(path string) (io.ReadCloser, error) {
+	if isArchivePath(path) {
+		return archiveStream(path)
+	}
 	if !isRemotePath(path) {
 		return os.Open(path)
 	}
@@ -534,6 +538,16 @@ func cleanDisplayPath(p string) string {
 	}
 	if isRemotePath(p) {
 		return strings.TrimSuffix(p, "/")
+	}
+	if isArchivePath(p) {
+		// One canonical spelling: forward slashes inside, container cleaned,
+		// no trailing slash. Without this a tab restored at launch would not
+		// match its own saved path.
+		container, entry, err := archiveParts(p)
+		if err != nil {
+			return p
+		}
+		return archiveEntryPath(container, entry)
 	}
 	return filepath.Clean(p)
 }

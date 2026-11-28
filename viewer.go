@@ -696,7 +696,7 @@ func (a *App) viewerNavControls(c *ui.Context, it *Item, th *ui.Theme) {
 // already cached by the file system.
 func (a *App) viewerFolderStepPossible(dir int) bool {
 	t := a.tab()
-	if t == nil || t.Path == "" || isRemotePath(t.Path) || isFavoritesPath(t.Path) {
+	if t == nil || t.Path == "" || isRemotePath(t.Path) || isFavoritesPath(t.Path) || isArchivePath(t.Path) {
 		return false
 	}
 	res := (FS{}).Sibling(t.Path, dir, a.settings.ShowHidden)

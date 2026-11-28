@@ -27,8 +27,8 @@ type Tab struct {
 	Name string
 	Sort string
 	Desc bool
-	// Filter narrows the grid to images or videos while keeping folders
-	// navigable. "" and "all" show every kind.
+	// Filter narrows the grid to images, videos or archives while keeping
+	// folders navigable. "" and "all" show every kind.
 	Filter string
 	Query  string
 	// AppliedQuery is the query the filtered Items were built from. The search
@@ -69,8 +69,9 @@ func newTab(id int, path string) *Tab {
 func (t *Tab) refilter() {
 	q := strings.ToLower(strings.TrimSpace(t.Query))
 	t.AppliedQuery = t.Query
-	mediaOnly := t.Filter == "image" || t.Filter == "video"
-	if q == "" && !mediaOnly {
+	// Only the unrestricted views skip the loop; the archive filter has its
+	// own match rule and runs through it like the solo media filters.
+	if q == "" && (t.Filter == "" || t.Filter == "all") {
 		t.Items = t.All
 	} else {
 		itemsOut := make([]*Item, 0, len(t.All))
@@ -235,11 +236,15 @@ type App struct {
 	draftPreload       float64
 	draftTheme         string
 	draftSort          string
-	cacheInfo          CacheInfo
-	focusSearch        bool
-	searchOpen         bool
-	searchHandle       ui.Handle
-	scrollActiveTab    bool
+	// draftArchivePasswords holds the multiline password editor's text while
+	// the settings dialog is open. Lines map 1:1 to the stored list on save;
+	// an empty line is a blank the user can come back to, not a password.
+	draftArchivePasswords string
+	cacheInfo             CacheInfo
+	focusSearch           bool
+	searchOpen            bool
+	searchHandle          ui.Handle
+	scrollActiveTab       bool
 	// centeredFolderTree is the folder the sidebar's 文件夹 section last
 	// centred. The section compares it with the current folder and centres when
 	// they differ, so it happens once per change, after the data it needs has
@@ -652,9 +657,12 @@ func (a *App) setWindowTitle(t *Tab) {
 	}
 	// A share shows its alias when it has one and its address otherwise: the
 	// alias is what the user named it, and the address is the fallback that
-	// still says which machine it came from.
+	// still says which machine it came from. An archive shows the container's
+	// path, which is what "trip.zip" alone does not say.
 	name := t.Name
-	if isRemotePath(t.Path) {
+	if isArchivePath(t.Path) {
+		name = t.Path
+	} else if isRemotePath(t.Path) {
 		if alias := remoteAliasForPath(t.Path); alias != "" {
 			name = alias
 		} else {
@@ -812,6 +820,11 @@ func (a *App) openPathArgument(path string) {
 	if err != nil {
 		return
 	}
+	// A container from the command line opens into its own virtual folder.
+	if !st.IsDir() && isArchiveFile(path) {
+		a.goTo(archiveRootPath(path), true)
+		return
+	}
 	want := path
 	var selectName string
 	if !st.IsDir() {
@@ -878,11 +891,22 @@ func (a *App) revealSelected() {
 			a.showStatusNotice("网络位置不在资源管理器里显示")
 			return
 		}
+		if isArchivePath(it.Path) {
+			a.showStatusNotice("压缩包内没有可显示的文件")
+			return
+		}
 		_ = (AppSvc{}).Reveal(it.Path)
 		return
 	}
 	if isRemotePath(t.Path) {
 		a.showStatusNotice("网络位置不在资源管理器里显示")
+		return
+	}
+	if isArchivePath(t.Path) {
+		// The archive itself is a real file; reveal its container.
+		if container, _, err := archiveParts(t.Path); err == nil {
+			_ = (AppSvc{}).Reveal(container)
+		}
 		return
 	}
 	_ = (AppSvc{}).OpenFolder(t.Path)
@@ -892,6 +916,12 @@ func (a *App) openSelectedExternal() {
 	if it := a.tab().selectedOne(); it != nil {
 		if isRemotePath(it.Path) {
 			a.showStatusNotice("网络位置只在应用内浏览，不能交给其他程序打开")
+			return
+		}
+		if isArchivePath(it.Path) {
+			// An entry inside an archive has no file for another program to
+			// open; the container itself is reached through the folder above.
+			a.showStatusNotice("压缩包内的文件不能交给其他程序打开")
 			return
 		}
 		_ = (AppSvc{}).OpenExternal(it.Path)
@@ -934,6 +964,13 @@ func (a *App) toggleFavoritePath(path string) {
 		a.removeFavorite(path)
 		return
 	}
+	if isArchivePath(path) {
+		// A favorite points at a file that must stay where it is; an entry
+		// inside a container cannot outlive the archive being moved, and the
+		// archive itself is not a picture.
+		a.showStatusNotice("压缩包暂不支持收藏")
+		return
+	}
 	kind, _ := classify(path)
 	if !isMediaKind(kind) {
 		a.showStatusNotice("收藏夹只收图片和视频")
@@ -960,6 +997,10 @@ func (a *App) toggleFavoritePath(path string) {
 func (a *App) toggleItemFavorites() {
 	t := a.tab()
 	if t == nil {
+		return
+	}
+	if isArchivePath(t.Path) {
+		a.showStatusNotice("压缩包暂不支持收藏")
 		return
 	}
 	media := make([]*Item, 0, len(t.Selected))
@@ -1200,6 +1241,7 @@ func (a *App) fillSettingsDraft(s Settings) {
 	a.draftCacheLimit = float64(s.CacheLimitMB)
 	a.draftPrefetchMax = float64(s.ThumbPrefetchMax)
 	a.draftPreload = float64(s.ViewerPreload)
+	a.draftArchivePasswords = strings.Join(s.ArchivePasswords, "\n")
 }
 
 // commitSettingsDraft writes values owned by controls that need a numeric or
@@ -1213,6 +1255,7 @@ func (a *App) commitSettingsDraft() Settings {
 	a.draft.CacheLimitMB = int(math.Round(a.draftCacheLimit))
 	a.draft.ThumbPrefetchMax = int(math.Round(a.draftPrefetchMax))
 	a.draft.ViewerPreload = int(math.Round(a.draftPreload))
+	a.draft.ArchivePasswords = parseArchivePasswords(a.draftArchivePasswords)
 	return a.draft
 }
 
@@ -1222,12 +1265,14 @@ func (a *App) resetSettingsDraft() {
 	tabs := append([]TabState(nil), a.draft.Tabs...)
 	active := a.draft.ActiveTab
 	lastPath := a.draft.LastPath
+	passwords := append([]string(nil), a.draft.ArchivePasswords...)
 	s := defaultSettings()
 	s.Favorites = favorites
 	s.StarredPaths = starred
 	s.Tabs = tabs
 	s.ActiveTab = active
 	s.LastPath = lastPath
+	s.ArchivePasswords = passwords
 	a.fillSettingsDraft(s)
 	a.refresh()
 }
@@ -1643,25 +1688,36 @@ func mediaFilterMatch(it *Item, filter string) bool {
 	if it == nil {
 		return false
 	}
-	if filter != "image" && filter != "video" {
-		return true
+	switch filter {
+	case "image", "video":
+		// Folders and archives stay visible in either solo mode so the
+		// browser never becomes a dead end: they remain the way to reach
+		// more media. An archive card therefore shows in the 视图 filter too,
+		// and the archive's own listing decides what is inside.
+		return it.Kind == "folder" || it.Kind == archiveKind || it.Kind == filter
+	case archiveFilter:
+		// The archive filter keeps the navigation cards too: a wall of
+		// containers without the folder holding them reads as a dead end.
+		return it.Kind == "folder" || it.Kind == archiveKind
 	}
-	// Folders stay visible in either solo mode so the browser never becomes a
-	// dead end: the folder remains the way to reach more media.
-	return it.Kind == "folder" || it.Kind == filter
+	return true
 }
+
+// archiveFilter is the segmented control's 压缩包 value.
+const archiveFilter = "archive"
 
 func validMediaFilter(filter string) string {
 	switch filter {
-	case "image", "video":
+	case "image", "video", archiveFilter:
 		return filter
 	default:
 		return "all"
 	}
 }
 
-// activateItem is the one place a grid tile is opened: folders navigate,
-// images/videos enter the viewer, and other files go to their default app.
+// activateItem is the one place a grid tile is opened: folders and archives
+// navigate, images/videos enter the viewer, and other files go to their
+// default app.
 func (a *App) activateItem(it *Item) {
 	if it == nil {
 		return
@@ -1669,10 +1725,15 @@ func (a *App) activateItem(it *Item) {
 	switch {
 	case it.Kind == "folder":
 		a.goTo(it.Path, true)
+	case it.Kind == archiveKind:
+		// A container opens into its own virtual folder.
+		a.goTo(archiveRootPath(it.Path), true)
 	case isMediaKind(it.Kind):
 		a.openViewer(it)
 	case isRemotePath(it.Path):
 		a.showStatusNotice("网络位置只在应用内浏览，不能交给其他程序打开")
+	case isArchivePath(it.Path):
+		a.showStatusNotice("压缩包只在应用内浏览")
 	default:
 		if err := (AppSvc{}).OpenExternal(it.Path); err != nil {
 			a.showError(err.Error())
@@ -1756,7 +1817,13 @@ func (a *App) loadViewerMedia(it *Item) {
 		// Read the container before Media Foundation opens the file. Some
 		// decoders keep an exclusive handle while playing, which would make a
 		// later probe fail even though the file itself is valid.
-		a.viewer.Video = probeVideoMeta(it.Path)
+		if isArchivePath(it.Path) {
+			// The moov box sits inside the compressed payload; the extraction
+			// the player is about to do covers it anyway.
+			a.viewer.Video = fallbackVideoMeta(it.Size)
+		} else {
+			a.viewer.Video = probeVideoMeta(it.Path)
+		}
 		a.viewer.VideoReady = true
 	}
 	if a.viewer.ShowInfo {
@@ -1782,7 +1849,19 @@ func (a *App) loadViewerMedia(it *Item) {
 	case "video":
 		var player *ui.VideoPlayer
 		var err error
-		if isRemotePath(it.Path) {
+		if isArchivePath(it.Path) {
+			// Media Foundation needs a seekable file; the entry's stream is
+			// neither. One extraction, played from %TEMP%; the viewer's close
+			// and every step drop the copies it left behind.
+			var tmp string
+			var cleanup func()
+			if tmp, cleanup, err = archiveVideoExtract(it.Path); err == nil {
+				player, err = mvideo.Open(tmp)
+				if cleanup != nil {
+					defer cleanup()
+				}
+			}
+		} else if isRemotePath(it.Path) {
 			// Media Foundation cannot open a share with this app's credentials,
 			// so the local media server hands it a loopback URL that answers
 			// Range requests straight from the share.
@@ -1948,6 +2027,9 @@ func (a *App) startViewerChromeTicker(gen int) {
 
 func (a *App) closeViewer() {
 	wasOpen := a.viewer.Open
+	// Archive video extractions live exactly as long as the viewer that
+	// played them and the cards it spawned.
+	dropArchiveVideos()
 	a.stopViewerSideMouseHook()
 	if a.viewerStatusTimer != nil {
 		a.viewerStatusTimer.Stop()
@@ -2138,6 +2220,8 @@ func (a *App) viewerStep(delta int) {
 	}
 	it := t.Items[idx]
 	a.cancelViewerHold()
+	// Stepping off an archive video leaves its extraction behind; the next
+	// video replaces it, and closing the viewer drops them all.
 	a.viewer.Open = true
 	a.viewer.Item = it
 	a.viewer.Index = idx

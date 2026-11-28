@@ -64,11 +64,15 @@ type Settings struct {
 	// ViewerHoldFit is the same gesture on the secondary button: fit the whole
 	// picture for as long as it is held (peek), keep it fitted (fit), or leave
 	// the button alone (off).
-	ViewerHoldFit string      `json:"viewerHoldFit"` // peek | fit | off
-	SidePrev      SideBinding `json:"sidePrev"`
-	SideNext      SideBinding `json:"sideNext"`
-	SidePrevHold  SideBinding `json:"sidePrevHold"`
-	SideNextHold  SideBinding `json:"sideNextHold"`
+	ViewerHoldFit string `json:"viewerHoldFit"` // peek | fit | off
+	// ArchivePasswords are tried in order when an encrypted archive is opened.
+	// The list lives in plain settings: a picture archive's password is not a
+	// system secret, and the user edits the list in one place.
+	ArchivePasswords []string    `json:"archivePasswords,omitempty"`
+	SidePrev         SideBinding `json:"sidePrev"`
+	SideNext         SideBinding `json:"sideNext"`
+	SidePrevHold     SideBinding `json:"sidePrevHold"`
+	SideNextHold     SideBinding `json:"sideNextHold"`
 }
 
 func defaultSettings() Settings {
@@ -96,6 +100,7 @@ func defaultSettings() Settings {
 		ViewerAutoFullRes:   true,
 		ViewerHoldZoom:      "peek",
 		ViewerHoldFit:       "peek",
+		ArchivePasswords:    []string{},
 		SidePrev:            defaultSidePrev(),
 		SideNext:            defaultSideNext(),
 	}
@@ -228,6 +233,9 @@ func mergeSettings(def, s Settings) Settings {
 	}
 	if s.Favorites == nil {
 		s.Favorites = []Favorite{}
+	}
+	if s.ArchivePasswords == nil {
+		s.ArchivePasswords = []string{}
 	}
 	if s.RemoteShares == nil {
 		s.RemoteShares = []remoteShare{}

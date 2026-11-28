@@ -476,6 +476,21 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 				p.Fill(g.Pill, ui.RGBA(0, 0, 0, 150), g.Pill.H/2)
 				p.Icon(lucide.Play(), g.Icon, ui.RGBA(255, 255, 255, 240))
 			}
+		} else if it.Kind == archiveKind {
+			// A container shows its own icon and name, the way a folder card
+			// does: there is no thumbnail to draw, and the icon is what makes
+			// "this opens" legible next to the folder cards.
+			inner := th.SurfaceHover
+			if i == hover {
+				inner = th.Surface
+			}
+			p.Fill(imgR, inner, tileRadius)
+			side := float32(44)
+			iconY := imgR.Y + (imgR.H-side)/2 - 8
+			p.Icon(lucide.FileArchive(), ui.Rect{X: imgR.X + (imgR.W-side)/2, Y: iconY, W: side, H: side}, th.Accent.Alpha(.86))
+			label := "压缩包"
+			w, _ := p.MeasureText(0, ui.Span{Text: label, Size: 10.5, Weight: 500})
+			drawInterfaceText(p, imgR.X+(imgR.W-w)/2, iconY+side+4, label, 10.5, 500, th.TextMuted.Alpha(.9))
 		} else {
 			p.Fill(imgR, th.SurfaceHover, tileRadius)
 			ext := strings.TrimPrefix(strings.ToUpper(filepath.Ext(it.Name)), ".")

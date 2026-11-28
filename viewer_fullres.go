@@ -375,6 +375,11 @@ func (a *App) maybeAutoViewerFullRes() bool {
 		// is not worth it; 1:1 still decodes it on demand.
 		return false
 	}
+	if a.viewer.Item != nil && isArchivePath(a.viewer.Item.Path) {
+		// Same for an entry inside an archive: the decode streams the whole
+		// compressed payload, so let 1:1 ask for it explicitly.
+		return false
+	}
 	if !a.settings.ViewerAutoFullRes || !a.viewer.Open || a.viewer.Item == nil {
 		return false
 	}

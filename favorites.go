@@ -341,5 +341,9 @@ func (a *App) toggleViewerFavorite(it *Item) {
 	if it == nil || !isMediaKind(it.Kind) {
 		return
 	}
+	if isArchivePath(it.Path) {
+		a.showStatusNotice("压缩包暂不支持收藏")
+		return
+	}
 	a.toggleFavoritePath(it.Path)
 }

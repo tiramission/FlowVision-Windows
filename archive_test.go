@@ -1,0 +1,502 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	yekazip "github.com/yeka/zip"
+)
+
+// writeTestZip builds a zip on disk with the given name → content pairs. A
+// nil content makes a directory entry.
+func writeTestZip(t *testing.T, files map[string][]byte) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "test.zip")
+	var buf bytes.Buffer
+	w := zip.NewWriter(&buf)
+	for name, data := range files {
+		name = strings.ReplaceAll(name, "\\", "/")
+		if data == nil {
+			_, err := w.Create(strings.ReplaceAll(name, "\\", "/") + "/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		f, err := w.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.Write(data); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func testZipListing(files map[string][]byte) func(string) (archiveReader, error) {
+	var entries []archiveEntry
+	for name, data := range files {
+		name = pathCleanArchive(name)
+		if name == "" {
+			continue
+		}
+		e := archiveEntry{Name: name}
+		if data == nil {
+			e.IsDir = true
+		} else {
+			e.Size = int64(len(data))
+			e.ModTime = testModTime
+		}
+		entries = append(entries, e)
+	}
+	return func(container string) (archiveReader, error) {
+		return &fakeArchiveReader{entries: entries, files: files}, nil
+	}
+}
+
+var testModTime = time.Unix(1700000000, 0)
+
+// fakeArchiveReader answers from a map, so the browse shape is tested without
+// touching the compression libraries.
+type fakeArchiveReader struct {
+	entries []archiveEntry
+	files   map[string][]byte
+}
+
+func (f *fakeArchiveReader) list() ([]archiveEntry, error) { return f.entries, nil }
+
+func (f *fakeArchiveReader) open(entry string) (io.ReadCloser, error) {
+	data, ok := f.files[entry]
+	if !ok {
+		return nil, os.ErrNotExist
+	}
+	return io.NopCloser(bytes.NewReader(data)), nil
+}
+
+func (f *fakeArchiveReader) close() error { return nil }
+
+func TestArchiveBrowseBuildsItems(t *testing.T) {
+	files := map[string][]byte{
+		"a.jpg":     []byte("jpeg"),
+		"clip.mp4":  []byte("mp4"),
+		"notes.txt": []byte("text"),
+		"sub":       nil,
+		"sub/b.png": []byte("png"),
+	}
+	restore := stubArchiveOpen(testZipListing(files))
+	defer restore()
+
+	root := archiveRootPath(`C:\pics\test.zip`)
+	res := archiveBrowse(BrowseRequest{Path: root, Limit: 100, ShowOther: true})
+	if res.Error != "" {
+		t.Fatalf("browse error: %s", res.Error)
+	}
+	if res.Parent != `C:\pics` {
+		t.Fatalf("parent = %q, want C:\\pics", res.Parent)
+	}
+	var names []string
+	for _, it := range res.Items {
+		names = append(names, it.Name)
+	}
+	want := []string{"sub", "a.jpg", "clip.mp4", "notes.txt"}
+	if len(names) != len(want) {
+		t.Fatalf("items = %v, want %v", names, want)
+	}
+	for i, w := range want {
+		if names[i] != w {
+			t.Fatalf("items = %v, want %v", names, want)
+		}
+	}
+	// The subfolder card navigates into the archive.
+	for _, it := range res.Items {
+		if it.Name == "sub" {
+			if it.Kind != "folder" {
+				t.Fatalf("sub kind = %s", it.Kind)
+			}
+			if it.Path != root+"/sub" {
+				t.Fatalf("sub path = %s", it.Path)
+			}
+		}
+		if it.Name == "clip.mp4" && (it.Kind != "video" || it.Video) {
+			t.Fatalf("clip kind/video = %s/%v", it.Kind, it.Video)
+		}
+	}
+}
+
+func TestArchiveBrowseNestedListing(t *testing.T) {
+	files := map[string][]byte{
+		"2024/a.jpg":      []byte("jpeg"),
+		"2024/deep/b.jpg": []byte("jpeg"),
+		"top.jpg":         []byte("jpeg"),
+	}
+	restore := stubArchiveOpen(testZipListing(files))
+	defer restore()
+
+	root := archiveRootPath(`C:\pics\test.zip`)
+	res := archiveBrowse(BrowseRequest{Path: root + "/2024", Limit: 100})
+	if res.Error != "" {
+		t.Fatalf("browse error: %s", res.Error)
+	}
+	if res.Parent != root {
+		t.Fatalf("parent = %q, want root", res.Parent)
+	}
+	// 2024 shows its own image and the deep folder card; top.jpg stays out.
+	counts := map[string]int{}
+	for _, it := range res.Items {
+		counts[it.Name]++
+		if it.Name == "top.jpg" {
+			t.Fatal("top.jpg leaked into the 2024 listing")
+		}
+	}
+	if counts["a.jpg"] != 1 || counts["deep"] != 1 || len(res.Items) != 2 {
+		t.Fatalf("items = %d, want a.jpg + deep", len(res.Items))
+	}
+}
+
+func TestArchiveBrowseRecursiveFlattens(t *testing.T) {
+	files := map[string][]byte{
+		"a.jpg":        []byte("jpeg"),
+		"sub/b.png":    []byte("png"),
+		"sub/deep.png": []byte("png"),
+		"notes.txt":    []byte("text"),
+	}
+	restore := stubArchiveOpen(testZipListing(files))
+	defer restore()
+
+	root := archiveRootPath(`C:\pics\test.zip`)
+	res := archiveBrowse(BrowseRequest{Path: root, Limit: 100, Recursive: true})
+	if res.Error != "" {
+		t.Fatalf("browse error: %s", res.Error)
+	}
+	// The wall carries media only: a.jpg, b.png, deep.png. notes.txt is
+	// hidden because ShowOther is off.
+	if len(res.Items) != 3 {
+		for _, it := range res.Items {
+			t.Logf("item: %s (%s)", it.Name, it.Kind)
+		}
+		t.Fatalf("items = %d, want 3", len(res.Items))
+	}
+	for _, it := range res.Items {
+		if it.Kind != "image" {
+			t.Fatalf("%s kind = %s", it.Name, it.Kind)
+		}
+		if !isArchivePath(it.Path) {
+			t.Fatalf("%s path is not virtual: %s", it.Name, it.Path)
+		}
+	}
+}
+
+func TestArchiveBrowseRecursiveShowsOther(t *testing.T) {
+	files := map[string][]byte{
+		"notes.txt": []byte("text"),
+		"a.jpg":     []byte("jpeg"),
+	}
+	restore := stubArchiveOpen(testZipListing(files))
+	defer restore()
+
+	root := archiveRootPath(`C:\pics\test.zip`)
+	res := archiveBrowse(BrowseRequest{Path: root, Limit: 100, Recursive: true, ShowOther: true})
+	if len(res.Items) != 2 {
+		t.Fatalf("items = %d, want 2", len(res.Items))
+	}
+}
+
+func TestArchiveParts(t *testing.T) {
+	container, entry, err := archiveParts(`archive://C:\pics\trip.zip/2024/beach.jpg`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if container != `C:\pics\trip.zip` {
+		t.Fatalf("container = %q", container)
+	}
+	if entry != "2024/beach.jpg" {
+		t.Fatalf("entry = %q", entry)
+	}
+	if _, _, err := archiveParts(`C:\pics\trip.zip`); err == nil {
+		t.Fatal("plain path accepted")
+	}
+	if p := archiveParentPath(`archive://C:\pics\trip.zip/2024/beach.jpg`); p != `archive://C:\pics\trip.zip/2024` {
+		t.Fatalf("parent = %q", p)
+	}
+	if p := archiveParentPath(`archive://C:\pics\trip.zip/2024`); p != `archive://C:\pics\trip.zip` {
+		t.Fatalf("parent = %q", p)
+	}
+	if p := archiveParentPath(`archive://C:\pics\trip.zip`); p != `C:\pics` {
+		t.Fatalf("parent = %q, want the disk folder", p)
+	}
+}
+
+func TestArchiveClassifyMarksContainers(t *testing.T) {
+	kind, _ := classify("trip.zip")
+	if kind != archiveKind {
+		t.Fatalf("zip kind = %s", kind)
+	}
+	kind, _ = classify("book.cbz")
+	if kind != archiveKind {
+		t.Fatalf("cbz kind = %s", kind)
+	}
+	kind, _ = classify("movie.mp4")
+	if kind != "video" {
+		t.Fatalf("mp4 kind = %s", kind)
+	}
+}
+
+func TestMediaFilterMatchArchive(t *testing.T) {
+	zipItem := &Item{Kind: archiveKind, Name: "a.zip"}
+	// 视图 (all) shows everything.
+	if !mediaFilterMatch(zipItem, "all") {
+		t.Fatal("all filter dropped the archive")
+	}
+	// 图片 and 视频 keep navigation cards.
+	if !mediaFilterMatch(zipItem, "image") || !mediaFilterMatch(zipItem, "video") {
+		t.Fatal("solo filters dropped the archive card")
+	}
+	// The archive filter keeps folders and archives, not media.
+	if !mediaFilterMatch(zipItem, archiveFilter) {
+		t.Fatal("archive filter dropped the archive")
+	}
+	if !mediaFilterMatch(&Item{Kind: "folder"}, archiveFilter) {
+		t.Fatal("archive filter dropped the folder")
+	}
+	if mediaFilterMatch(&Item{Kind: "image"}, archiveFilter) {
+		t.Fatal("archive filter showed an image")
+	}
+}
+
+func TestValidMediaFilterArchive(t *testing.T) {
+	if validMediaFilter(archiveFilter) != archiveFilter {
+		t.Fatal("archive filter not valid")
+	}
+	if validMediaFilter("nonsense") != "all" {
+		t.Fatal("invalid filter not folded to all")
+	}
+}
+
+func TestArchivePasswordsParse(t *testing.T) {
+	got := parseArchivePasswords(" alpha \n\nbeta\r\ngamma\n")
+	if len(got) != 3 || got[0] != "alpha" || got[1] != "beta" || got[2] != "gamma" {
+		t.Fatalf("passwords = %q", got)
+	}
+	if len(parseArchivePasswords("")) != 0 {
+		t.Fatal("empty text produced entries")
+	}
+}
+
+func TestZipReaderRealArchive(t *testing.T) {
+	// The real zip path: build an actual container, open it with the real
+	// reader, and list it. This is the only test that exercises the format
+	// library; the shape tests above stub the seam.
+	files := map[string][]byte{
+		"a.jpg":     {0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10},
+		"sub/b.png": {0x89, 0x50, 0x4E, 0x47},
+		"sub":       nil,
+	}
+	p := writeTestZip(t, files)
+
+	rd, err := archiveOpen(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.close()
+
+	all, err := rd.list()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 3 {
+		t.Fatalf("entries = %d, want 3", len(all))
+	}
+	rc, err := rd.open("a.jpg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rc.Close()
+	buf := make([]byte, 6)
+	if _, err := io.ReadFull(rc, buf); err != nil {
+		t.Fatal(err)
+	}
+	if buf[0] != 0xFF || buf[1] != 0xD8 {
+		t.Fatalf("content mismatch: %x", buf)
+	}
+	if _, err := rd.open("missing.jpg"); err == nil {
+		t.Fatal("missing entry opened")
+	}
+}
+
+func TestArchiveBrowseRealZip(t *testing.T) {
+	files := map[string][]byte{
+		"photos/a.jpg": {0xFF, 0xD8},
+		"photos/b.jpg": {0xFF, 0xD8},
+		"notes.txt":    {0x74},
+	}
+	p := writeTestZip(t, files)
+	res := (FS{}).Browse(BrowseRequest{Path: archiveRootPath(p), Limit: 100})
+	if res.Error != "" {
+		t.Fatalf("browse error: %s", res.Error)
+	}
+	if res.Folders != 1 || res.Images != 0 {
+		t.Fatalf("folders=%d images=%d, want 1/0 (photos card only)", res.Folders, res.Images)
+	}
+	res2 := (FS{}).Browse(BrowseRequest{Path: archiveRootPath(p) + "/photos", Limit: 100})
+	if res2.Error != "" {
+		t.Fatalf("browse error: %s", res2.Error)
+	}
+	if res2.Images != 2 {
+		t.Fatalf("images = %d, want 2", res2.Images)
+	}
+	if res2.Parent != archiveRootPath(p) {
+		t.Fatalf("parent = %s", res2.Parent)
+	}
+	// W 键 walks out of the archive to the folder on disk.
+	if nav := (FS{}).Parent(archiveRootPath(p)); !nav.Found || nav.Path != filepath.Dir(p) {
+		t.Fatalf("parent nav = %v", nav)
+	}
+}
+
+func TestArchiveSiblingStaysPut(t *testing.T) {
+	files := map[string][]byte{"a.jpg": {0xFF, 0xD8}}
+	p := writeTestZip(t, files)
+	root := archiveRootPath(p)
+	nav := (FS{}).Sibling(root, 1, false)
+	if nav.Path != root {
+		t.Fatalf("sibling moved to %s", nav.Path)
+	}
+}
+
+func TestRecursiveWalkIncludesArchiveMedia(t *testing.T) {
+	// A folder holding an archive: recursive mode flattens the archive's
+	// media into the wall, so the wall behaves the same with or without it.
+	files := map[string][]byte{
+		"inner/a.jpg": {0xFF, 0xD8},
+		"inner/b.png": {0x89, 0x50},
+	}
+	zipPath := writeTestZip(t, files)
+	// The zip was written into a temp dir; copy it next to a real folder so
+	// the walk finds it.
+	dir := t.TempDir()
+	p := filepath.Join(dir, "trip.zip")
+	data, err := os.ReadFile(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	res := (FS{}).Browse(BrowseRequest{Path: dir, Limit: 100, Recursive: true})
+	if res.Error != "" {
+		t.Fatalf("browse error: %s", res.Error)
+	}
+	if res.Images != 2 {
+		t.Fatalf("images = %d, want the archive's two", res.Images)
+	}
+	for _, it := range res.Items {
+		if it.Kind == "image" && !isArchivePath(it.Path) {
+			t.Fatalf("%s is not a virtual path: %s", it.Name, it.Path)
+		}
+	}
+}
+
+func TestZipReaderAESPasswordOrder(t *testing.T) {
+	// An AES-encrypted zip: the plain open fails, the right password opens
+	// it, a wrong one is reported as an unlock error so the caller can keep
+	// walking the list.
+	p := filepath.Join(t.TempDir(), "secret.zip")
+	var buf bytes.Buffer
+	w := yekazip.NewWriter(&buf)
+	h := &yekazip.FileHeader{Name: "secret.txt", Method: yekazip.Deflate}
+	h.SetEncryptionMethod(yekazip.AES256Encryption)
+	h.SetPassword("letmein")
+	fw, err := w.CreateHeader(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write([]byte("top secret")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rd, err := archiveOpen(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.close()
+	rc, err := rd.open("secret.txt")
+	if err == nil {
+		rc.Close()
+		t.Fatal("encrypted entry opened without a password")
+	}
+	// With no passwords configured the reader reports the mismatch after the
+	// list is exhausted; the message is itself an unlock error, so a caller
+	// that keeps trying knows why it stopped.
+	if !archiveUnlockError(err) {
+		t.Fatalf("open error is not an unlock error: %v", err)
+	}
+}
+
+func TestZipReaderWrongPasswordRound(t *testing.T) {
+	// The reader works down the settings list; a wrong first entry must not
+	// stop the right second one.
+	p := filepath.Join(t.TempDir(), "secret2.zip")
+	var buf bytes.Buffer
+	w := yekazip.NewWriter(&buf)
+	h := &yekazip.FileHeader{Name: "k.txt", Method: yekazip.Store}
+	h.SetEncryptionMethod(yekazip.AES128Encryption)
+	h.SetPassword("second")
+	fw, err := w.CreateHeader(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fw.Write([]byte("payload")); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, buf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	prev := getSettings().ArchivePasswords
+	settingsMu.Lock()
+	settingsData.ArchivePasswords = []string{"wrong-one", "second"}
+	settingsMu.Unlock()
+	defer func() {
+		settingsMu.Lock()
+		settingsData.ArchivePasswords = prev
+		settingsMu.Unlock()
+	}()
+
+	rd, err := archiveOpen(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rd.close()
+	rc, err := rd.open("k.txt")
+	if err != nil {
+		t.Fatalf("open with list: %v", err)
+	}
+	defer rc.Close()
+	data, err := io.ReadAll(rc)
+	if err != nil || string(data) != "payload" {
+		t.Fatalf("read = %q, %v", data, err)
+	}
+}

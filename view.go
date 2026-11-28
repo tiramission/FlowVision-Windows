@@ -922,15 +922,20 @@ func (a *App) toolbar(c *ui.Context) {
 			index = 1
 		case "video":
 			index = 2
+		case archiveFilter:
+			index = 3
 		}
 		before := index
-		tabs := components.Tabs(c, &index, components.TabsSegmented, "全部", "图片", "视频")
+		// 视图 is what the app always showed: pictures and videos, folders
+		// kept for navigation. The two solo filters and the archive one sit
+		// beside it for the moments they are needed.
+		tabs := components.Tabs(c, &index, components.TabsSegmented, "视图", "图片", "视频", "压缩包")
 		// Segmented tabs align to the top of their track by default. The command
 		// row centers its controls, so opt the track into the row's center line.
 		tabs.List.AlignSelf(ui.Center)
 		tabs.List.Label("显示内容，文件夹始终保留")
 		if index != before {
-			values := []string{"all", "image", "video"}
+			values := []string{"all", "image", "video", archiveFilter}
 			a.later(func() { a.setMediaFilter(tab, values[index]) })
 		}
 	}
@@ -1087,7 +1092,7 @@ func (a *App) toolbar(c *ui.Context) {
 
 		// Star the folder being viewed. This keeps a place, unlike the
 		// favorites folder, which collects images and videos.
-		if path := tab.Path; path != "" && !isFavoritesPath(path) && !isRemotePath(path) {
+		if path := tab.Path; path != "" && !isFavoritesPath(path) && !isRemotePath(path) && !isArchivePath(path) {
 			starred := a.isStarredPath(path)
 			icon := lucide.Star()
 			label := "收藏此路径"
@@ -1134,6 +1139,9 @@ func breadcrumbItems(path, name string) ([]string, []string) {
 	if isRemotePath(path) {
 		return remoteBreadcrumbItems(path, name)
 	}
+	if isArchivePath(path) {
+		return archiveBreadcrumbItems(path)
+	}
 	volume := filepath.VolumeName(path)
 	root := volume
 	if root == "" {
@@ -1162,6 +1170,32 @@ func breadcrumbItems(path, name string) ([]string, []string) {
 	}
 	if name != "" && len(labels) > 1 {
 		labels[len(labels)-1] = name
+	}
+	return labels, paths
+}
+
+// archiveBreadcrumbItems splits archive://C:\pics\a.zip/2024/beach into the
+// container file and the folders inside it. The first crumb is the folder on
+// disk holding the archive; the archive itself and every entry below follow.
+func archiveBreadcrumbItems(path string) ([]string, []string) {
+	container, entry, err := archiveParts(path)
+	if err != nil {
+		return nil, nil
+	}
+	labels := []string{filepath.Base(filepath.Dir(container))}
+	paths := []string{filepath.Dir(container)}
+	labels = append(labels, filepath.Base(container))
+	paths = append(paths, archiveRootPath(container))
+	if entry != "" {
+		current := archiveRootPath(container)
+		for _, segment := range strings.Split(entry, "/") {
+			if segment == "" {
+				continue
+			}
+			current = current + "/" + segment
+			labels = append(labels, segment)
+			paths = append(paths, current)
+		}
 	}
 	return labels, paths
 }
@@ -1295,6 +1329,14 @@ func (a *App) emptyBrowseState(c *ui.Context, tab *Tab) {
 			icon = lucide.Video()
 		}
 		emptyState(c, icon, "没有可显示的"+kind, "当前仅展示"+kind+"；文件夹仍会保留，方便继续导航。", func(c *ui.Context) {
+			components.Button(c, "显示全部", components.ButtonSecondary).OnClick(func() {
+				a.setMediaFilter(tab, "all")
+			})
+		})
+		return
+	}
+	if tab.Filter == archiveFilter {
+		emptyState(c, lucide.FileArchive(), "此文件夹没有压缩包", "压缩包（zip / 7z / rar）会像文件夹一样打开，仅显示其中的图片和视频。", func(c *ui.Context) {
 			components.Button(c, "显示全部", components.ButtonSecondary).OnClick(func() {
 				a.setMediaFilter(tab, "all")
 			})
@@ -1472,6 +1514,9 @@ func (a *App) statusBar(c *ui.Context) {
 				// The favorites folder is read-only for a different reason than
 				// a share, and the badge should say which.
 				components.Badge(c, "虚拟目录", components.BadgeOptions{Tone: components.BadgeNeutral}).
+					AlignSelf(ui.Center)
+			} else if t := a.tab(); t != nil && isArchivePath(t.Path) {
+				components.Badge(c, "压缩包 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
 					AlignSelf(ui.Center)
 			} else if a.tabReadOnly() {
 				components.Badge(c, "网络 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).

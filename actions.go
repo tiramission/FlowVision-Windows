@@ -43,6 +43,10 @@ func (AppSvc) Reveal(path string) error {
 	if isRemotePath(path) {
 		return errRemoteNoExplorer
 	}
+	if isArchivePath(path) {
+		// Nothing on disk answers for an entry inside an archive.
+		return errReadOnlyArchive
+	}
 	if _, err := os.Stat(path); err != nil {
 		return err
 	}
@@ -110,8 +114,20 @@ func (AppSvc) ResolveDrop(path string) (string, error) {
 // UI hides these actions already; this is the guard behind it.
 var errReadOnlyRemote = errors.New("网络位置是只读的")
 
+// errReadOnlyArchive is the guard behind the hidden write actions on an
+// archive: the app opens containers read-only and has no writer at all.
+var errReadOnlyArchive = errors.New("压缩包是只读的")
+
+// writeBlocked reports whether a path lives somewhere writes never reach.
+func writeBlocked(path string) bool {
+	return isRemotePath(path) || isFavoritesPath(path) || isArchivePath(path)
+}
+
 func (AppSvc) Delete(path string, permanent bool) error {
-	if isRemotePath(path) || isFavoritesPath(path) {
+	if writeBlocked(path) {
+		if isArchivePath(path) {
+			return errReadOnlyArchive
+		}
 		return errReadOnlyRemote
 	}
 	st, err := os.Stat(path)
@@ -181,7 +197,10 @@ func checkName(name string) error {
 
 // Rename gives path a new name in its own folder and returns the new path.
 func (AppSvc) Rename(path, newName string) (string, error) {
-	if isRemotePath(path) || isFavoritesPath(path) {
+	if writeBlocked(path) {
+		if isArchivePath(path) {
+			return "", errReadOnlyArchive
+		}
 		return "", errReadOnlyRemote
 	}
 	newName = strings.TrimSpace(newName)
@@ -221,7 +240,10 @@ func (AppSvc) Rename(path, newName string) (string, error) {
 
 // NewFolder creates a folder inside dir.
 func (AppSvc) NewFolder(dir, name string) (string, error) {
-	if isRemotePath(dir) || isFavoritesPath(dir) {
+	if writeBlocked(dir) {
+		if isArchivePath(dir) {
+			return "", errReadOnlyArchive
+		}
 		return "", errReadOnlyRemote
 	}
 	name = strings.TrimSpace(name)
