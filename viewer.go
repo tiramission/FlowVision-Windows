@@ -783,6 +783,10 @@ func (a *App) viewerFolderStep(dir int) {
 		a.viewer.Player.Close()
 		a.viewer.Player = nil
 	}
+	if a.viewer.ArchiveVideoCleanup != nil {
+		a.viewer.ArchiveVideoCleanup()
+		a.viewer.ArchiveVideoCleanup = nil
+	}
 	a.viewer.Item = nil
 	a.viewer.Bitmap = nil
 	a.viewer.BitmapOwned = false

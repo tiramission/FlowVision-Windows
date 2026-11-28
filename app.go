@@ -209,9 +209,15 @@ type Viewer struct {
 	VideoReady    bool
 	Gen           int
 	Player        *ui.VideoPlayer
-	SeekSeconds   float64
-	SeekUntil     time.Time
-	DraggingSeek  bool
+	// ArchiveVideoCleanup deletes the temporary file an archive video was
+	// extracted to. Media Foundation opens the file asynchronously and keeps
+	// reading it for the whole playback, so the lifetime must cover the
+	// player's, not the loading function's: deleting it when the load
+	// returns is what made every archive video fail with 0x80070002.
+	ArchiveVideoCleanup func()
+	SeekSeconds         float64
+	SeekUntil           time.Time
+	DraggingSeek        bool
 	// StepTarget names the folder or package a cross-folder step is opening.
 	// It keeps the loading canvas saying something useful between the key
 	// press and the neighbour's first picture: "正在载入…" alone could be a
@@ -1872,6 +1878,11 @@ func (a *App) loadViewerMedia(it *Item) {
 	a.viewer.DraggingSeek = false
 	a.viewer.Video = VideoMeta{}
 	a.viewer.VideoReady = false
+	if a.viewer.ArchiveVideoCleanup != nil {
+		// The player above was closed first; now its temporary file can go.
+		a.viewer.ArchiveVideoCleanup()
+		a.viewer.ArchiveVideoCleanup = nil
+	}
 	if a.viewer.Player != nil {
 		a.viewer.Player.Close()
 		a.viewer.Player = nil
@@ -1913,54 +1924,68 @@ func (a *App) loadViewerMedia(it *Item) {
 	}
 	switch it.Kind {
 	case "video":
-		var player *ui.VideoPlayer
-		var err error
-		if isArchivePath(it.Path) {
-			// Media Foundation needs a seekable file; the entry's stream is
-			// neither. One extraction, played from %TEMP%; the viewer's close
-			// and every step drop the copies it left behind.
-			var tmp string
+		// The whole open runs in the background: an archive video means
+		// decompressing the entire entry first — hundreds of megabytes for a
+		// movie — and doing that on this thread froze the UI for as long as
+		// the extraction took, exactly at the moment the user pressed the
+		// key to arrive here.
+		gen := a.viewer.Gen
+		go func() {
+			var player *ui.VideoPlayer
 			var cleanup func()
-			if tmp, cleanup, err = archiveVideoExtract(it.Path); err == nil {
-				player, err = mvideo.Open(tmp)
-				if cleanup != nil {
-					defer cleanup()
+			var err error
+			switch {
+			case isArchivePath(it.Path):
+				// Media Foundation needs a seekable file; the entry's stream is
+				// neither. The extraction's cleanup moves to the viewer: Media
+				// Foundation opens the file asynchronously and reads it for
+				// the whole playback, so the copy must outlive this function.
+				var tmp string
+				if tmp, cleanup, err = archiveVideoExtract(it.Path); err == nil {
+					player, err = mvideo.Open(tmp)
 				}
-			}
-		} else if isRemotePath(it.Path) {
-			// Media Foundation cannot open a share with this app's credentials,
-			// so the local media server hands it a loopback URL that answers
-			// Range requests straight from the share.
-			var mediaURL string
-			if mediaURL, err = remoteMediaServer.URL(it.Path); err == nil {
-				player, err = mvideo.OpenURL(mediaURL)
-			}
-		} else {
-			player, err = mvideo.Open(it.Path)
-		}
-		a.update(func() {
-			if a.viewer.Gen != gen || a.viewer.Item != it {
-				if player != nil {
-					player.Close()
+			case isRemotePath(it.Path):
+				// Media Foundation cannot open a share with this app's
+				// credentials, so the local media server hands it a loopback
+				// URL that answers Range requests straight from the share.
+				var mediaURL string
+				if mediaURL, err = remoteMediaServer.URL(it.Path); err == nil {
+					player, err = mvideo.OpenURL(mediaURL)
 				}
-				return
+			default:
+				player, err = mvideo.Open(it.Path)
 			}
-			a.viewer.Loading = false
-			a.viewer.Placeholder = nil
-			if err != nil {
-				a.viewer.Err = err.Error()
-			} else {
-				a.viewer.Player = player
-				player.SetLoop(a.settings.LoopVideo)
-				if a.settings.PlayVideo {
-					player.Play()
+			a.update(func() {
+				if a.viewer.Gen != gen || a.viewer.Item != it {
+					if player != nil {
+						player.Close()
+					}
+					if cleanup != nil {
+						cleanup()
+					}
+					return
+				}
+				a.viewer.Loading = false
+				a.viewer.Placeholder = nil
+				if err != nil {
+					if cleanup != nil {
+						cleanup()
+					}
+					a.viewer.Err = err.Error()
 				} else {
-					player.Pause()
+					a.viewer.ArchiveVideoCleanup = cleanup
+					a.viewer.Player = player
+					player.SetLoop(a.settings.LoopVideo)
+					if a.settings.PlayVideo {
+						player.Play()
+					} else {
+						player.Pause()
+					}
+					a.startVideoTicker(gen)
 				}
-				a.startVideoTicker(gen)
-			}
-			a.refresh()
-		})
+				a.refresh()
+			})
+		}()
 	default:
 		if bmp := a.takeViewerPreload(it); bmp != nil {
 			a.viewer.Loading = false
@@ -2113,6 +2138,13 @@ func (a *App) closeViewer() {
 	if a.viewer.Player != nil {
 		a.viewer.Player.Close()
 		a.viewer.Player = nil
+	}
+	if a.viewer.ArchiveVideoCleanup != nil {
+		// The player is closed first: Media Foundation holds the temporary
+		// file open, and a delete against an open handle would silently fail
+		// and leave the extraction behind.
+		a.viewer.ArchiveVideoCleanup()
+		a.viewer.ArchiveVideoCleanup = nil
 	}
 	a.viewer = Viewer{}
 	if wasOpen {
