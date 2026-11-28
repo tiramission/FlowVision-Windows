@@ -582,9 +582,13 @@ func (a *App) loadTab(t *Tab, keepScroll bool) {
 	t.Loading = true
 	t.Err = ""
 	path := t.Path
+	// Inside an archive the wall is recursive by default: the folders in it
+	// are as flat as the zip's own listing, and one level at a time would
+	// make every nested collection a separate click with nothing to see.
+	recursive := a.settings.Recursive || isArchivePath(path)
 	req := BrowseRequest{
 		Path:       path,
-		Recursive:  a.settings.Recursive,
+		Recursive:  recursive,
 		Sort:       t.Sort,
 		Desc:       t.Desc,
 		ShowHidden: a.settings.ShowHidden,
@@ -745,6 +749,14 @@ func (a *App) goTo(path string, pushHistory bool) {
 		return
 	}
 	path = cleanDisplayPath(path)
+	// A container's disk path opens its virtual root: the tree, the grid and
+	// the CLI all hand goTo the file, and every one of them means "browse the
+	// archive".
+	if !isArchivePath(path) && isArchiveFile(path) {
+		if st, err := os.Stat(path); err == nil && !st.IsDir() {
+			path = archiveRootPath(path)
+		}
+	}
 	if strings.EqualFold(path, t.Path) && t.Loaded {
 		return
 	}

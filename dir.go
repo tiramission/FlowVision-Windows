@@ -584,6 +584,9 @@ type TreeEntry struct {
 	Path        string `json:"path"`
 	HasMedia    bool   `json:"hasMedia"`
 	HasChildren bool   `json:"hasChildren"`
+	// Archive marks a container that opens as a virtual folder. The sidebar
+	// gives it the archive icon, not the folder one.
+	Archive bool `json:"archive,omitempty"`
 }
 
 // Place is a drive or well known folder.
@@ -670,7 +673,9 @@ func invalidateMedia(dir string) {
 	mediaCache.Delete(key + "|hidden")
 }
 
-// Tree lists the sub folders of path.
+// Tree lists the sub folders of path, plus the archives that sit beside
+// them: a container opens like a folder, so it belongs in the same list and
+// the same click behaviour.
 func (FS) Tree(path string, showHidden bool) []TreeEntry {
 	if isFavoritesPath(path) {
 		// A virtual folder has no sub folders to walk.
@@ -692,20 +697,34 @@ func (FS) Tree(path string, showHidden bool) []TreeEntry {
 	}
 	out := []TreeEntry{}
 	for _, e := range entries {
-		if !e.IsDir() {
+		if e.IsDir() {
+			full := filepath.Join(path, e.Name())
+			if !showHidden && (isHidden(full) || strings.HasPrefix(e.Name(), ".")) {
+				continue
+			}
+			media, hasChildren := folderInfo(full, showHidden)
+			out = append(out, TreeEntry{
+				Name:        e.Name(),
+				Path:        full,
+				HasMedia:    media,
+				HasChildren: hasChildren,
+			})
 			continue
 		}
-		full := filepath.Join(path, e.Name())
-		if !showHidden && (isHidden(full) || strings.HasPrefix(e.Name(), ".")) {
-			continue
+		if isArchiveFile(e.Name()) {
+			full := filepath.Join(path, e.Name())
+			if !showHidden && (isHidden(full) || strings.HasPrefix(e.Name(), ".")) {
+				continue
+			}
+			// An archive is a leaf in the tree: it opens into its own wall,
+			// but nothing lists below it here.
+			out = append(out, TreeEntry{
+				Name:     e.Name(),
+				Path:     full,
+				HasMedia: true,
+				Archive:  true,
+			})
 		}
-		media, hasChildren := folderInfo(full, showHidden)
-		out = append(out, TreeEntry{
-			Name:        e.Name(),
-			Path:        full,
-			HasMedia:    media,
-			HasChildren: hasChildren,
-		})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return naturalLess(out[i].Name, out[j].Name) })
 	return out

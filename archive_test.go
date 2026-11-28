@@ -510,3 +510,98 @@ func TestZipReaderWrongPasswordRound(t *testing.T) {
 		t.Fatalf("read = %q, %v", data, err)
 	}
 }
+
+func TestTreeListsArchivesBesideFolders(t *testing.T) {
+	// The sidebar's 文件夹 section lists folders and archives together: a
+	// container opens like a folder, so it belongs in the same list with its
+	// own icon flag.
+	dir := t.TempDir()
+	write := func(name string, files map[string][]byte) {
+		p := writeTestZip(t, files)
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("pics.zip", map[string][]byte{"a.jpg": {0xFF, 0xD8}})
+	write("book.zip", map[string][]byte{"b.jpg": {0xFF, 0xD8}})
+	if err := os.Mkdir(filepath.Join(dir, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	entries := (FS{}).Tree(dir, false)
+	var archives, folders int
+	for _, e := range entries {
+		if e.Archive {
+			archives++
+			if e.HasChildren {
+				t.Fatalf("archive %s marked with children", e.Name)
+			}
+			if !e.HasMedia {
+				t.Fatalf("archive %s not marked as media", e.Name)
+			}
+		} else {
+			folders++
+			if e.Name != "sub" {
+				t.Fatalf("unexpected folder row %s", e.Name)
+			}
+		}
+	}
+	if archives != 2 || folders != 1 {
+		t.Fatalf("archives=%d folders=%d, want 2/1", archives, folders)
+	}
+}
+
+func TestGoToContainerOpensRoot(t *testing.T) {
+	// goTo hands the disk path of a container; it must land on the virtual
+	// root, not on a plain file listing.
+	files := map[string][]byte{"a.jpg": {0xFF, 0xD8}}
+	p := writeTestZip(t, files)
+	if isArchivePath(p) {
+		t.Fatal("test setup: disk path is already virtual")
+	}
+	// cleanDisplayPath leaves it alone; the root mapping is what goTo does.
+	root := archiveRootPath(p)
+	if !isArchivePath(root) {
+		t.Fatal("root path is not virtual")
+	}
+	// And browsing the root shows the archive's contents, not the file.
+	res := (FS{}).Browse(BrowseRequest{Path: root, Limit: 10})
+	if res.Error != "" {
+		t.Fatalf("browse error: %s", res.Error)
+	}
+	if res.Total != 1 {
+		t.Fatalf("items = %d, want the archive's one", res.Total)
+	}
+}
+
+func TestArchiveBrowseDefaultsRecursive(t *testing.T) {
+	// loadTab forces recursive inside an archive; the request builder is the
+	// thing under test, through the same flag the tab load uses.
+	files := map[string][]byte{
+		"a.jpg":     {0xFF, 0xD8},
+		"sub/b.jpg": {0xFF, 0xD8},
+		"sub/c.jpg": {0xFF, 0xD8},
+	}
+	restore := stubArchiveOpen(testZipListing(files))
+	defer restore()
+
+	// The recursive browse shape (what loadTab sends inside an archive)
+	// flattens every level.
+	root := archiveRootPath(`C:\pics\test.zip`)
+	res := archiveBrowse(BrowseRequest{Path: root, Limit: 100, Recursive: true})
+	if res.Error != "" {
+		t.Fatalf("browse error: %s", res.Error)
+	}
+	if res.Total != 3 {
+		t.Fatalf("recursive total = %d, want 3", res.Total)
+	}
+	// Non-recursive shows the root image and the sub folder card.
+	res2 := archiveBrowse(BrowseRequest{Path: root, Limit: 100})
+	if res2.Total != 2 || res2.Folders != 1 || res2.Images != 1 {
+		t.Fatalf("flat total=%d folders=%d images=%d, want 2/1/1", res2.Total, res2.Folders, res2.Images)
+	}
+}

@@ -490,15 +490,27 @@ func (a *App) sidebarFolders(c *ui.Context) {
 		if !ok {
 			// No parent to list from, as at a drive root: the folder stands
 			// alone.
-			_ = a.folderTreeRow(c, tree, p, rootName, true, false)
+			_ = a.folderTreeRow(c, tree, p, rootName, true, false, false)
 			if a.treeLoaded[p] && len(a.treeKids[p]) == 0 {
 				a.folderTreeNote(c, "没有子文件夹", false, 39)
 			}
 			return
 		}
+		// Inside an archive the current row is its tree row: Parent lands on
+		// the folder on disk, the archive sits there as a leaf, and the
+		// virtual path matches none of the listings. Recognise it by the
+		// container it came from and highlight that row instead of
+		// prepending a duplicate.
+		currentIsArchive := isArchivePath(p)
+		currentContainer := ""
+		if currentIsArchive {
+			if c2, _, err := archiveParts(p); err == nil {
+				currentContainer = strings.ToLower(filepath.Clean(c2))
+			}
+		}
 		for _, e := range entries {
-			if strings.EqualFold(cleanDisplayPath(e.entry.Path), p) {
-				current := a.folderTreeRow(c, tree, p, rootName, true, false)
+			if !currentIsArchive && strings.EqualFold(cleanDisplayPath(e.entry.Path), p) {
+				current := a.folderTreeRow(c, tree, p, rootName, true, false, false)
 				// Centre the current folder once per change, and only once its
 				// siblings are known: it sits among them by name, so it can fall
 				// outside the section's height. Centring before they arrive would
@@ -511,6 +523,13 @@ func (a *App) sidebarFolders(c *ui.Context) {
 				if a.treeLoaded[p] && len(a.treeKids[p]) == 0 {
 					a.folderTreeNote(c, "没有子文件夹", false, 39)
 				}
+				continue
+			}
+			if currentIsArchive && e.entry.Archive && currentContainer != "" &&
+				strings.EqualFold(strings.ToLower(filepath.Clean(e.entry.Path)), currentContainer) {
+				// The archive being browsed is this row; the breadcrumb carries
+				// the path inside it, the tree shows the container.
+				a.folderTreeRow(c, tree, e.entry.Path, e.entry.Name, false, false, true)
 				continue
 			}
 			a.folderLeafRow(c, e.entry)
@@ -548,11 +567,21 @@ func (a *App) folderRowEntries(path, name string) ([]folderRowEntry, bool, bool)
 	}
 	out := make([]folderRowEntry, 0, len(kids))
 	seen := false
+	// Browsing inside an archive, the current row is the container itself: a
+	// virtual path never matches the disk listing, so match through the
+	// container and let the tree row below highlight it.
+	currentContainer := ""
+	if isArchivePath(p) {
+		if c2, _, err := archiveParts(p); err == nil {
+			currentContainer = strings.ToLower(filepath.Clean(c2))
+		}
+	}
 	for _, kid := range kids {
 		if strings.EqualFold(cleanDisplayPath(kid.Path), p) {
-			out = append(out, folderRowEntry{entry: kid})
 			seen = true
-			continue
+		} else if currentContainer != "" && kid.Archive &&
+			strings.EqualFold(strings.ToLower(filepath.Clean(kid.Path)), currentContainer) {
+			seen = true
 		}
 		out = append(out, folderRowEntry{entry: kid})
 	}
@@ -582,7 +611,11 @@ func (a *App) folderLeafRow(c *ui.Context, sib TreeEntry) {
 		// No arrow of its own: a sibling opens nothing. The box keeps its room
 		// so the icon lines up with the current folder's.
 		ui.Box(c).Size(14, 14).Shrink(0)
-		components.Icon(c, lucide.Folder()).Size(14, 14).Shrink(0).
+		icon := lucide.Folder()
+		if sib.Archive {
+			icon = lucide.FileArchive()
+		}
+		components.Icon(c, icon).Size(14, 14).Shrink(0).
 			TextColor(th.TextMuted.Alpha(.9))
 		components.Text(c, sib.Name).FontSize(11.5).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
 	})
@@ -616,12 +649,20 @@ func (a *App) folderTreeCount(c *ui.Context, t *Tab) {
 // TreeItem derives its key from the visible label, which would collide when two
 // branches contain folders with the same name; TreeBase lets the path remain
 // the identity while the row gets a disclosure arrow, folder icon and selection.
-func (a *App) folderTreeRow(c *ui.Context, tree ui.TreeParts, path, name string, root, hasChildren bool) ui.Element {
+func (a *App) folderTreeRow(c *ui.Context, tree ui.TreeParts, path, name string, root, hasChildren, archive bool) ui.Element {
 	th := c.Theme()
 	p := cleanDisplayPath(path)
 	selected := false
 	if t := a.tab(); t != nil {
-		selected = strings.EqualFold(p, cleanDisplayPath(t.Path))
+		tp := cleanDisplayPath(t.Path)
+		selected = strings.EqualFold(p, tp)
+		if !selected && isArchivePath(tp) {
+			// Browsing inside an archive highlights its container row: the
+			// tab's path is virtual, the tree row is the file on disk.
+			if c2, _, err := archiveParts(tp); err == nil {
+				selected = strings.EqualFold(p, filepath.Clean(c2))
+			}
+		}
 	}
 
 	branch := root
@@ -670,7 +711,11 @@ func (a *App) folderTreeRow(c *ui.Context, tree ui.TreeParts, path, name string,
 			folderColor = th.Accent.Alpha(.85)
 		}
 		icon := lucide.Folder()
-		if root || (open != nil && *open) {
+		if archive {
+			// A container keeps its own icon: it is not a folder, and the
+			// open/closed pair would pretend its children live in the tree.
+			icon = lucide.FileArchive()
+		} else if root || (open != nil && *open) {
 			icon = lucide.FolderOpen()
 		}
 		components.Icon(c, icon).Size(14, 14).Shrink(0).TextColor(folderColor)
@@ -697,7 +742,7 @@ func (a *App) folderTreeRow(c *ui.Context, tree ui.TreeParts, path, name string,
 				return
 			}
 			for _, kid := range kids {
-				_ = a.folderTreeRow(c, tree, kid.Path, kid.Name, false, kid.HasChildren)
+				_ = a.folderTreeRow(c, tree, kid.Path, kid.Name, false, kid.HasChildren, kid.Archive)
 			}
 		})
 	}
