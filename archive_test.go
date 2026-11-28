@@ -668,3 +668,21 @@ func TestRecursiveOverrideTriState(t *testing.T) {
 		t.Fatal("false override must force flat")
 	}
 }
+
+func TestFavoritesBreadcrumbHasNoRoot(t *testing.T) {
+	// The favorites folder is a place of its own: the breadcrumb must not
+	// invent a hierarchy above it, and the old volume fallback turned the
+	// missing drive letter into a "/" crumb that opened the C:\ root.
+	labels, paths := breadcrumbItems(favoritesPath, favoritesName)
+	if len(labels) != 1 || labels[0] != favoritesName {
+		t.Fatalf("labels = %v, want [%q]", labels, favoritesName)
+	}
+	if len(paths) != 1 || paths[0] != favoritesPath {
+		t.Fatalf("paths = %v, want [%q]", paths, favoritesPath)
+	}
+	// A Windows path still gets its full trail.
+	winLabels, _ := breadcrumbItems(`C:\Users\jaign\Pictures`, "")
+	if len(winLabels) < 3 || winLabels[0] != "C:" {
+		t.Fatalf("windows labels = %v", winLabels)
+	}
+}

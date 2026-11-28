@@ -1198,6 +1198,12 @@ func breadcrumbItems(path, name string) ([]string, []string) {
 	if path == "" || path == "." {
 		return nil, nil
 	}
+	if isFavoritesPath(path) {
+		// The favorites folder is one place with nothing above it: a crumb
+		// trail would offer a root link that resolves to nowhere sensible,
+		// and the volume fallback below turned it into C:\.
+		return []string{favoritesName}, []string{favoritesPath}
+	}
 	if isRemotePath(path) {
 		return remoteBreadcrumbItems(path, name)
 	}
