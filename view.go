@@ -1064,15 +1064,21 @@ func (a *App) toolbar(c *ui.Context) {
 	// Recursive scanning, card captions and hidden files are set-and-forget
 	// options. Search, media filtering, sorting and navigation stay in the
 	// command row; secondary navigation and folder actions live here.
+	inArchive := isArchivePath(tab.Path)
 	buildViewMenu := func() {
 		more := components.IconButton(c, lucide.Ellipsis(), "更多操作", components.IconButtonPlain)
 		components.MenuButton(c, more, func(m *components.Menu) {
 			m.Group("当前文件夹", func(m *components.Menu) {
-
-				if m.Item("上一文件夹").Chosen() {
+				// Inside an archive the neighbours are archives: the sibling walk
+				// moves through the folder's containers, not its directories.
+				prevKind, nextKind := "上一文件夹", "下一文件夹"
+				if inArchive {
+					prevKind, nextKind = "上一压缩包", "下一压缩包"
+				}
+				if m.Item(prevKind).Chosen() {
 					a.later(func() { a.sibling(-1) })
 				}
-				if m.Item("下一文件夹").Chosen() {
+				if m.Item(nextKind).Chosen() {
 					a.later(func() { a.sibling(1) })
 				}
 				if m.Item("选择其他文件夹…").Chosen() {
@@ -1080,10 +1086,22 @@ func (a *App) toolbar(c *ui.Context) {
 				}
 			})
 			m.Group("显示选项", func(m *components.Menu) {
-				rec := m.Item("递归扫描子文件夹").Checked(a.settings.Recursive)
+				// Inside an archive the switch is the tab's temporary answer, so
+				// unchecking flattens this view without changing the global
+				// default; elsewhere it is the setting itself.
+				recTitle := "递归扫描子文件夹"
+				if inArchive {
+					recTitle = "递归展开压缩包（仅此标签页）"
+				}
+				rec := m.Item(recTitle).Checked(tab.recursive(a.settings.Recursive))
 				if rec.Chosen() {
-					a.settings.Recursive = !a.settings.Recursive
-					_ = saveSettings(a.settings)
+					if inArchive {
+						v := !tab.recursive(a.settings.Recursive)
+						tab.RecursiveOverride = &v
+					} else {
+						a.settings.Recursive = !a.settings.Recursive
+						_ = saveSettings(a.settings)
+					}
 					a.loadTab(tab, true)
 				}
 				names := m.Item("显示卡片文件名").Checked(a.settings.ShowCardNames)
@@ -1540,7 +1558,9 @@ func (a *App) statusBar(c *ui.Context) {
 			}
 			ui.Spacer(c)
 			a.taskChip(c, th)
-			if a.settings.Recursive {
+			if tab.recursive(a.settings.Recursive) {
+				// The badge follows the tab's own answer, not just the global
+				// setting: inside an archive the override is what is on.
 				components.Badge(c, "递归", components.BadgeOptions{Tone: components.BadgeWarning}).
 					AlignSelf(ui.Center)
 			}

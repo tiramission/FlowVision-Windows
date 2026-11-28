@@ -30,7 +30,13 @@ type Tab struct {
 	// Filter narrows the grid to a view, images or videos while keeping
 	// folders navigable. "" and "all" show every kind, archives included.
 	Filter string
-	Query  string
+	// RecursiveOverride is the tab's temporary answer to "flat or recursive".
+	// nil follows the settings; inside an archive it starts at true, because
+	// a package opens to its whole wall at once, and the view menu flips the
+	// override without touching the global setting. The pointer is the
+	// tri-state: a plain bool cannot say "not overridden".
+	RecursiveOverride *bool
+	Query             string
 	// AppliedQuery is the query the filtered Items were built from. The search
 	// field writes Query as the user types; comparing the two catches an edit
 	// even when a widget's Changed flag has already been consumed.
@@ -64,6 +70,19 @@ func newTab(id int, path string) *Tab {
 		Filter:   "all",
 		Selected: map[string]bool{},
 	}
+}
+
+// recursiveOverrideTrue backs the archive default: the same bool every time,
+// so the override pointer has something to point at without allocating.
+var recursiveOverrideTrue = true
+
+// recursive answers what this tab's wall should use: the override when one is
+// set, the global setting otherwise.
+func (t *Tab) recursive(global bool) bool {
+	if t.RecursiveOverride != nil {
+		return *t.RecursiveOverride
+	}
+	return global
 }
 
 func (t *Tab) refilter() {
@@ -583,9 +602,15 @@ func (a *App) loadTab(t *Tab, keepScroll bool) {
 	t.Err = ""
 	path := t.Path
 	// Inside an archive the wall is recursive by default: the folders in it
-	// are as flat as the zip's own listing, and one level at a time would
-	// make every nested collection a separate click with nothing to see.
-	recursive := a.settings.Recursive || isArchivePath(path)
+	// are as flat as the package's own listing, and one level at a time would
+	// make every nested collection a separate click with nothing to see. The
+	// first entry into one marks the tab's temporary override; the view menu
+	// flips it without touching the global setting, and leaving the archive
+	// drops it.
+	if isArchivePath(path) && t.RecursiveOverride == nil {
+		t.RecursiveOverride = &recursiveOverrideTrue
+	}
+	recursive := t.recursive(a.settings.Recursive)
 	req := BrowseRequest{
 		Path:       path,
 		Recursive:  recursive,
@@ -774,6 +799,11 @@ func (a *App) goTo(path string, pushHistory bool) {
 	// next folder would make the first click there toggle instead of select.
 	t.MultiSelect = false
 	t.pendingSelect = ""
+	// The recursive override belongs to the place being viewed: entering a
+	// fresh archive starts it at recursive again, leaving one drops the
+	// override and follows the setting. Moving between two archives re-arms
+	// the default rather than carrying the user's last flip over.
+	t.RecursiveOverride = nil
 	t.Scroll.Y = 0
 	a.loadTab(t, false)
 }
@@ -1116,8 +1146,16 @@ func (a *App) syncWindowMinimum() {
 }
 
 func (a *App) toggleRecursive() {
-	a.settings.Recursive = !a.settings.Recursive
-	_ = saveSettings(a.settings)
+	// Inside an archive the flip is the tab's temporary override, the same
+	// switch the view menu offers; elsewhere it is the global setting.
+	t := a.tab()
+	if t != nil && isArchivePath(t.Path) {
+		v := !t.recursive(a.settings.Recursive)
+		t.RecursiveOverride = &v
+	} else {
+		a.settings.Recursive = !a.settings.Recursive
+		_ = saveSettings(a.settings)
+	}
 	a.reloadActive()
 }
 

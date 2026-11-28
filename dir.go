@@ -733,49 +733,79 @@ func (FS) Tree(path string, showHidden bool) []TreeEntry {
 // Sibling walks the disk order from path by direction (1 next, -1 previous)
 // to the nearest folder that holds images or videos.
 func (FS) Sibling(path string, direction int, showHidden bool) NavResult {
-	if isRemotePath(path) || isArchivePath(path) {
+	if isRemotePath(path) {
 		// Walking siblings would list the parent share folder per keystroke;
-		// stay put rather than turn navigation into a network round trip. An
-		// archive has no siblings of its own kind either.
+		// stay put rather than turn navigation into a network round trip.
 		return NavResult{Path: path, Found: false}
 	}
-	path = filepath.Clean(path)
-	parent := filepath.Dir(path)
-	if parent == path {
-		return NavResult{Path: path, Found: true}
+	if isArchivePath(path) {
+		// Inside a package the siblings are the containers beside it: the
+		// parent folder lists folders and archives together, and the walk
+		// picks the next one that holds media.
+		container, _, err := archiveParts(path)
+		if err != nil {
+			return NavResult{Path: path, Found: false}
+		}
+		return siblingAmongContainers(container, direction, showHidden)
+	}
+	// A plain folder walks the same mixed list: its neighbour may be a
+	// folder or a container, and both belong to the run.
+	return siblingAmongContainers(filepath.Clean(path), direction, showHidden)
+}
+
+// siblingAmongContainers walks a disk folder's entries in name order across
+// folders and archives. from is the container or folder being viewed; inside
+// an archive the current position is its container, so include it in the list
+// and start the walk from there.
+func siblingAmongContainers(from string, direction int, showHidden bool) NavResult {
+	parent := filepath.Dir(from)
+	if parent == from {
+		return NavResult{Path: from, Found: false}
 	}
 	entries, err := os.ReadDir(parent)
 	if err != nil {
-		return NavResult{}
+		return NavResult{Path: from, Found: false}
 	}
-	var dirs []string
+	type place struct {
+		path    string
+		archive bool
+	}
+	var places []place
 	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
 		full := filepath.Join(parent, e.Name())
 		if !showHidden && (isHidden(full) || strings.HasPrefix(e.Name(), ".")) {
 			continue
 		}
-		dirs = append(dirs, full)
+		if e.IsDir() {
+			places = append(places, place{path: full})
+		} else if isArchiveFile(e.Name()) {
+			places = append(places, place{path: full, archive: true})
+		}
 	}
-	sort.SliceStable(dirs, func(i, j int) bool { return naturalLess(filepath.Base(dirs[i]), filepath.Base(dirs[j])) })
+	sort.SliceStable(places, func(i, j int) bool { return naturalLess(filepath.Base(places[i].path), filepath.Base(places[j].path)) })
+	fromKey := strings.ToLower(filepath.Clean(from))
 	idx := -1
-	for i, d := range dirs {
-		if strings.EqualFold(d, path) {
+	for i, pl := range places {
+		if strings.EqualFold(strings.ToLower(filepath.Clean(pl.path)), fromKey) {
 			idx = i
 			break
 		}
 	}
 	if idx < 0 {
-		return NavResult{}
+		return NavResult{Path: from, Found: false}
 	}
-	for i := idx + direction; i >= 0 && i < len(dirs); i += direction {
-		if hasMedia(dirs[i], showHidden) {
-			return NavResult{Path: dirs[i], Found: true}
+	for i := idx + direction; i >= 0 && i < len(places); i += direction {
+		pl := places[i]
+		if pl.archive {
+			// A container counts as media by definition: opening it always
+			// lands somewhere.
+			return NavResult{Path: archiveRootPath(pl.path), Found: true}
+		}
+		if hasMedia(pl.path, showHidden) {
+			return NavResult{Path: pl.path, Found: true}
 		}
 	}
-	return NavResult{}
+	return NavResult{Path: from, Found: false}
 }
 
 // Parent returns the folder above path.

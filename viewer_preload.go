@@ -85,18 +85,13 @@ func (a *App) preloadAcrossFolder(t *Tab, dir, n int) []*Item {
 	if n <= 0 || t == nil || t.Path == "" {
 		return nil
 	}
-	if isArchivePath(t.Path) {
-		// An archive has no sibling of its own kind: Sibling stays put, so
-		// the cross-folder fill would browse the same archive forever.
-		return nil
-	}
 	res := (FS{}).Sibling(t.Path, dir, a.settings.ShowHidden)
 	if !res.Found || res.Path == "" || strings.EqualFold(res.Path, t.Path) {
 		return nil
 	}
 	listing := (FS{}).Browse(BrowseRequest{
 		Path:       res.Path,
-		Recursive:  a.settings.Recursive,
+		Recursive:  a.settings.Recursive || isArchivePath(res.Path),
 		Sort:       t.Sort,
 		Desc:       t.Desc,
 		ShowHidden: a.settings.ShowHidden,

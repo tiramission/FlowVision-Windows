@@ -376,13 +376,14 @@ func TestArchiveBrowseRealZip(t *testing.T) {
 	}
 }
 
-func TestArchiveSiblingStaysPut(t *testing.T) {
+func TestArchiveSiblingWalksContainers(t *testing.T) {
+	// A lone package has no sibling to move to; the walk stays put.
 	files := map[string][]byte{"a.jpg": {0xFF, 0xD8}}
 	p := writeTestZip(t, files)
 	root := archiveRootPath(p)
 	nav := (FS{}).Sibling(root, 1, false)
-	if nav.Path != root {
-		t.Fatalf("sibling moved to %s", nav.Path)
+	if nav.Found {
+		t.Fatalf("sibling of a lone package moved: %v", nav)
 	}
 }
 
@@ -603,5 +604,67 @@ func TestArchiveBrowseDefaultsRecursive(t *testing.T) {
 	res2 := archiveBrowse(BrowseRequest{Path: root, Limit: 100})
 	if res2.Total != 2 || res2.Folders != 1 || res2.Images != 1 {
 		t.Fatalf("flat total=%d folders=%d images=%d, want 2/1/1", res2.Total, res2.Folders, res2.Images)
+	}
+}
+
+func TestSiblingAcrossArchives(t *testing.T) {
+	// Inside a package, the sibling walk moves through the folder's
+	// containers and folders in name order: enc.zip → sub → next package.
+	dir := t.TempDir()
+	write := func(name string, files map[string][]byte) {
+		p := writeTestZip(t, files)
+		data, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a-first.zip", map[string][]byte{"a.jpg": {0xFF, 0xD8}})
+	write("c-third.zip", map[string][]byte{"c.jpg": {0xFF, 0xD8}})
+	if err := os.Mkdir(filepath.Join(dir, "b-folder"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// b-folder holds one picture so the walk lands there too.
+	png := filepath.Join(dir, "b-folder", "x.jpg")
+	if err := os.WriteFile(png, []byte{0xFF, 0xD8, 0xFF, 0xE0}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	first := archiveRootPath(filepath.Join(dir, "a-first.zip"))
+	// Forward from the first package lands on the folder.
+	res := (FS{}).Sibling(first, 1, false)
+	if !res.Found || !strings.EqualFold(res.Path, filepath.Join(dir, "b-folder")) {
+		t.Fatalf("next after first = %v", res)
+	}
+	// Forward again lands on the third package's virtual root.
+	res2 := (FS{}).Sibling(res.Path, 1, false)
+	if !res2.Found || res2.Path != archiveRootPath(filepath.Join(dir, "c-third.zip")) {
+		t.Fatalf("next after folder = %v", res2)
+	}
+	// Back from the third returns to the folder.
+	res3 := (FS{}).Sibling(res2.Path, -1, false)
+	if !res3.Found || !strings.EqualFold(res3.Path, filepath.Join(dir, "b-folder")) {
+		t.Fatalf("prev from third = %v", res3)
+	}
+}
+
+func TestRecursiveOverrideTriState(t *testing.T) {
+	tr := &Tab{}
+	// No override: the global setting answers.
+	if tr.recursive(false) || !tr.recursive(true) {
+		t.Fatal("nil override must follow the global")
+	}
+	// Overridden on: recursive even when the setting is off.
+	tr.RecursiveOverride = &recursiveOverrideTrue
+	if !tr.recursive(false) {
+		t.Fatal("true override must force recursive")
+	}
+	// Overridden off: flat even when the setting is on.
+	off := false
+	tr.RecursiveOverride = &off
+	if tr.recursive(true) {
+		t.Fatal("false override must force flat")
 	}
 }

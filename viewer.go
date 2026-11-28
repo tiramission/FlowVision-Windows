@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -640,8 +641,10 @@ func (a *App) viewerNavControls(c *ui.Context, it *Item, th *ui.Theme) {
 	_ = it
 	_ = th
 	pos, total := 0, 0
+	inArchive := false
 	if t := a.tab(); t != nil {
 		pos, total = viewerMediaPosition(t.Items, a.viewer.Item)
+		inArchive = isArchivePath(t.Path)
 	}
 	atStart := pos <= 1
 	atEnd := total == 0 || pos >= total
@@ -649,14 +652,19 @@ func (a *App) viewerNavControls(c *ui.Context, it *Item, th *ui.Theme) {
 	// At the ends the step becomes a folder step: the viewer carries on into
 	// the neighbouring folder rather than stopping, which is how a folder of
 	// photos is read as one run. The label says so, so the button never
-	// silently means something else.
+	// silently means something else. Inside an archive the neighbours are
+	// the containers beside it.
+	prevKind, nextKind := "上一文件夹", "下一文件夹"
+	if inArchive {
+		prevKind, nextKind = "上一压缩包", "下一压缩包"
+	}
 	prevLabel, prevIcon := "上一张 (←)", lucide.ChevronLeft()
 	prevDisabled := atStart
 	if atStart {
 		if !a.viewerFolderStepPossible(-1) {
 			prevDisabled = true
 		} else {
-			prevLabel, prevIcon = "上一文件夹的最后一张 (Ctrl+←)", lucide.ChevronsLeft()
+			prevLabel, prevIcon = prevKind+"的最后一张 (Ctrl+←)", lucide.ChevronsLeft()
 			prevDisabled = false
 		}
 	}
@@ -666,7 +674,7 @@ func (a *App) viewerNavControls(c *ui.Context, it *Item, th *ui.Theme) {
 		if !a.viewerFolderStepPossible(1) {
 			nextDisabled = true
 		} else {
-			nextLabel, nextIcon = "下一文件夹的第一张 (Ctrl+→)", lucide.ChevronsRight()
+			nextLabel, nextIcon = nextKind+"的第一张 (Ctrl+→)", lucide.ChevronsRight()
 			nextDisabled = false
 		}
 	}
@@ -696,11 +704,26 @@ func (a *App) viewerNavControls(c *ui.Context, it *Item, th *ui.Theme) {
 // already cached by the file system.
 func (a *App) viewerFolderStepPossible(dir int) bool {
 	t := a.tab()
-	if t == nil || t.Path == "" || isRemotePath(t.Path) || isFavoritesPath(t.Path) || isArchivePath(t.Path) {
+	if t == nil || t.Path == "" || isRemotePath(t.Path) || isFavoritesPath(t.Path) {
 		return false
 	}
 	res := (FS{}).Sibling(t.Path, dir, a.settings.ShowHidden)
-	return res.Found && res.Path != "" && !strings.EqualFold(res.Path, t.Path)
+	// A package sibling lands on a virtual root that never equals the tab's
+	// path; a folder sibling is skipped when it is where we already are.
+	if !res.Found || res.Path == "" {
+		return false
+	}
+	return !strings.EqualFold(res.Path, t.Path) &&
+		!(isArchivePath(res.Path) && isArchivePath(t.Path) && strings.EqualFold(archivePartsRoot(res.Path), archivePartsRoot(t.Path)))
+}
+
+// archivePartsRoot is the container half of a virtual archive path, for
+// comparisons where the entry inside does not matter.
+func archivePartsRoot(p string) string {
+	if c, _, err := archiveParts(p); err == nil {
+		return strings.ToLower(filepath.Clean(c))
+	}
+	return ""
 }
 
 // viewerFolderStep moves the viewer into the neighbouring folder: the last
@@ -716,10 +739,11 @@ func (a *App) viewerFolderStep(dir int) {
 		return
 	}
 	// List the neighbour without the asynchronous tab load: the viewer needs
-	// its pictures now, and the tab is switched in the same step.
+	// its pictures now, and the tab is switched in the same step. A package
+	// neighbour opens recursive by default, the same rule the grid uses.
 	listing := (FS{}).Browse(BrowseRequest{
 		Path:       res.Path,
-		Recursive:  a.settings.Recursive,
+		Recursive:  a.settings.Recursive || isArchivePath(res.Path),
 		Sort:       t.Sort,
 		Desc:       t.Desc,
 		ShowHidden: a.settings.ShowHidden,
@@ -755,6 +779,12 @@ func (a *App) viewerFolderStep(dir int) {
 	t.Anchor = ""
 	t.MultiSelect = false
 	t.pendingSelect = ""
+	// The override belongs to the place being viewed; the neighbour re-arms
+	// its own default.
+	t.RecursiveOverride = nil
+	if isArchivePath(res.Path) {
+		t.RecursiveOverride = &recursiveOverrideTrue
+	}
 	t.Scroll.Y = 0
 	t.Gen++
 	t.Loading = false
