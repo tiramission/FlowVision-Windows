@@ -256,29 +256,39 @@ func TestArchiveClassifyMarksContainers(t *testing.T) {
 
 func TestMediaFilterMatchArchive(t *testing.T) {
 	zipItem := &Item{Kind: archiveKind, Name: "a.zip"}
-	// 视图 (all) shows everything.
+	imgItem := &Item{Kind: "image", Name: "a.jpg"}
+	vidItem := &Item{Kind: "video", Name: "a.mp4"}
+	folderItem := &Item{Kind: "folder", Name: "sub"}
+	// 全部 shows everything, archives included.
 	if !mediaFilterMatch(zipItem, "all") {
 		t.Fatal("all filter dropped the archive")
 	}
-	// 图片 and 视频 keep navigation cards.
-	if !mediaFilterMatch(zipItem, "image") || !mediaFilterMatch(zipItem, "video") {
-		t.Fatal("solo filters dropped the archive card")
+	// 视图 is the media gallery: pictures and videos, folders kept. An
+	// archive card belongs to 全部 alone.
+	if !mediaFilterMatch(imgItem, "view") || !mediaFilterMatch(vidItem, "view") || !mediaFilterMatch(folderItem, "view") {
+		t.Fatal("view filter dropped media or folder")
 	}
-	// The archive filter keeps folders and archives, not media.
-	if !mediaFilterMatch(zipItem, archiveFilter) {
-		t.Fatal("archive filter dropped the archive")
+	if mediaFilterMatch(zipItem, "view") {
+		t.Fatal("view filter showed an archive card")
 	}
-	if !mediaFilterMatch(&Item{Kind: "folder"}, archiveFilter) {
-		t.Fatal("archive filter dropped the folder")
+	// The solo filters keep folders, not archive cards.
+	if !mediaFilterMatch(imgItem, "image") || !mediaFilterMatch(folderItem, "image") {
+		t.Fatal("image filter dropped image or folder")
 	}
-	if mediaFilterMatch(&Item{Kind: "image"}, archiveFilter) {
-		t.Fatal("archive filter showed an image")
+	if mediaFilterMatch(zipItem, "image") || mediaFilterMatch(vidItem, "image") {
+		t.Fatal("image filter showed an archive or a video")
+	}
+	if !mediaFilterMatch(vidItem, "video") || !mediaFilterMatch(folderItem, "video") {
+		t.Fatal("video filter dropped video or folder")
+	}
+	if mediaFilterMatch(zipItem, "video") || mediaFilterMatch(imgItem, "video") {
+		t.Fatal("video filter showed an archive or an image")
 	}
 }
 
-func TestValidMediaFilterArchive(t *testing.T) {
-	if validMediaFilter(archiveFilter) != archiveFilter {
-		t.Fatal("archive filter not valid")
+func TestValidMediaFilter(t *testing.T) {
+	if validMediaFilter("view") != "view" {
+		t.Fatal("view filter not valid")
 	}
 	if validMediaFilter("nonsense") != "all" {
 		t.Fatal("invalid filter not folded to all")

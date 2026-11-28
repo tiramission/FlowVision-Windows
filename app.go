@@ -27,8 +27,8 @@ type Tab struct {
 	Name string
 	Sort string
 	Desc bool
-	// Filter narrows the grid to images, videos or archives while keeping
-	// folders navigable. "" and "all" show every kind.
+	// Filter narrows the grid to a view, images or videos while keeping
+	// folders navigable. "" and "all" show every kind, archives included.
 	Filter string
 	Query  string
 	// AppliedQuery is the query the filtered Items were built from. The search
@@ -1688,27 +1688,24 @@ func mediaFilterMatch(it *Item, filter string) bool {
 	if it == nil {
 		return false
 	}
+	// Folders stay visible in every filtered view so the browser never
+	// becomes a dead end: the folder remains the way to reach more media.
+	// Archive cards belong to 全部 alone — the other three views are the
+	// quiet media gallery the user asked for.
 	switch filter {
-	case "image", "video":
-		// Folders and archives stay visible in either solo mode so the
-		// browser never becomes a dead end: they remain the way to reach
-		// more media. An archive card therefore shows in the 视图 filter too,
-		// and the archive's own listing decides what is inside.
-		return it.Kind == "folder" || it.Kind == archiveKind || it.Kind == filter
-	case archiveFilter:
-		// The archive filter keeps the navigation cards too: a wall of
-		// containers without the folder holding them reads as a dead end.
-		return it.Kind == "folder" || it.Kind == archiveKind
+	case "view":
+		return it.Kind == "folder" || it.Kind == "image" || it.Kind == "video"
+	case "image":
+		return it.Kind == "folder" || it.Kind == "image"
+	case "video":
+		return it.Kind == "folder" || it.Kind == "video"
 	}
 	return true
 }
 
-// archiveFilter is the segmented control's 压缩包 value.
-const archiveFilter = "archive"
-
 func validMediaFilter(filter string) string {
 	switch filter {
-	case "image", "video", archiveFilter:
+	case "view", "image", "video":
 		return filter
 	default:
 		return "all"

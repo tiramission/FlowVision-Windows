@@ -918,24 +918,23 @@ func (a *App) toolbar(c *ui.Context) {
 	buildFilter := func() {
 		index := 0
 		switch tab.Filter {
-		case "image":
+		case "view":
 			index = 1
-		case "video":
+		case "image":
 			index = 2
-		case archiveFilter:
+		case "video":
 			index = 3
 		}
 		before := index
-		// 视图 is what the app always showed: pictures and videos, folders
-		// kept for navigation. The two solo filters and the archive one sit
-		// beside it for the moments they are needed.
-		tabs := components.Tabs(c, &index, components.TabsSegmented, "视图", "图片", "视频", "压缩包")
+		// 全部 is everything the folder holds; 视图 is the quiet gallery:
+		// pictures and videos, folders kept for navigation.
+		tabs := components.Tabs(c, &index, components.TabsSegmented, "全部", "视图", "图片", "视频")
 		// Segmented tabs align to the top of their track by default. The command
 		// row centers its controls, so opt the track into the row's center line.
 		tabs.List.AlignSelf(ui.Center)
 		tabs.List.Label("显示内容，文件夹始终保留")
 		if index != before {
-			values := []string{"all", "image", "video", archiveFilter}
+			values := []string{"all", "view", "image", "video"}
 			a.later(func() { a.setMediaFilter(tab, values[index]) })
 		}
 	}
@@ -1321,22 +1320,16 @@ func (a *App) emptyBrowseState(c *ui.Context, tab *Tab) {
 		})
 		return
 	}
-	if tab.Filter == "image" || tab.Filter == "video" {
+	if tab.Filter == "image" || tab.Filter == "video" || tab.Filter == "view" {
 		kind := "图片"
 		icon := lucide.Images()
-		if tab.Filter == "video" {
-			kind = "视频"
-			icon = lucide.Video()
+		switch tab.Filter {
+		case "video":
+			kind, icon = "视频", lucide.Video()
+		case "view":
+			kind, icon = "媒体", lucide.Images()
 		}
 		emptyState(c, icon, "没有可显示的"+kind, "当前仅展示"+kind+"；文件夹仍会保留，方便继续导航。", func(c *ui.Context) {
-			components.Button(c, "显示全部", components.ButtonSecondary).OnClick(func() {
-				a.setMediaFilter(tab, "all")
-			})
-		})
-		return
-	}
-	if tab.Filter == archiveFilter {
-		emptyState(c, lucide.FileArchive(), "此文件夹没有压缩包", "压缩包（zip / 7z / rar）会像文件夹一样打开，仅显示其中的图片和视频。", func(c *ui.Context) {
 			components.Button(c, "显示全部", components.ButtonSecondary).OnClick(func() {
 				a.setMediaFilter(tab, "all")
 			})
