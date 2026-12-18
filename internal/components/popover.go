@@ -2,27 +2,43 @@ package components
 
 import (
 	"github.com/egoist/mygo/plugins/glass"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// Popover builds a non-modal panel anchored below anchor, flipping above it when
-// needed. Applications own open and trigger activation and call Popover every
-// frame after building the anchor. The returned Element is absent while closed.
-// MyGo owns positioning, focus order and Escape/outside-press dismissal; outside
-// presses continue to the underlying control. Pressing the anchor does not
-// dismiss the panel automatically.
-//
-// build styles the panel and creates its children. It may override placement
-// with AttachTo or supply scrolling for long content. Keep anchor and panel
-// handles within the current build pass and use keyed parents for independent
-// popovers. Label the panel in build when an accessible name is needed.
-func Popover(c *ui.Context, anchor ui.Element, open *bool, build func(panel ui.Element)) ui.Element {
-	t := c.Theme()
-	return ui.PopoverBase(c, anchor, open, func(panel ui.Element) {
-		panel.Column().Padding(t.Space(4)).Gap(t.Space(3)).
-			Margin(t.Space(1), 0, 0, 0).Radius(t.Radius*1.5).
-			Material(glass.Glass{Tint: t.Background.Alpha(.92)}).TextColor(t.Text).Border(1, t.Border).
-			Shadow(0, t.Space(1), t.Space(4), 0, ui.RGBA(0, 0, 0, .14))
+// Popover builds a non-modal panel anchored below anchor, flipping above it
+// when needed. open is an application-owned flag: the panel writes false back
+// when it dismisses itself, so the app keeps its plain-field habit.
+func Popover(anchor ui.Element, open *bool, build func(panel ui.Element)) {
+	if open == nil {
+		return
+	}
+	sig := BindBool(open)
+	ui.PopoverBase(anchor, sig, func(panel ui.Element) {
+		panel.Style(
+			s.Padding(ui.Current().Theme().Space(4)),
+			s.Gap(ui.Current().Theme().Space(3)),
+			s.Margin(ui.Current().Theme().Space(1), 0, 0, 0),
+			s.Radius(ui.Current().Theme().Radius*1.5),
+			s.TextColor(s.Palette.Text),
+			s.BorderWidth(1),
+			s.BorderColor(s.Palette.Border),
+			s.Shadow(s.BoxShadow{X: 0, Y: ui.Current().Theme().Space(1), Blur: ui.Current().Theme().Space(4), Spread: 0, Color: s.RGBA(0, 0, 0, .14)}),
+		).Material(glass.Glass{Tint: s.Palette.Background.Alpha(.92)})
+		if build != nil {
+			build(panel)
+		}
+	})
+}
+
+// Dialog shows a modal panel over the dimmed window while *open is true.
+// The panel dismisses itself by writing false back to the flag.
+func Dialog(open *bool, build func(panel ui.Element)) {
+	if open == nil {
+		return
+	}
+	sig := BindBool(open)
+	ui.Dialog(sig, func(panel ui.Element) {
 		if build != nil {
 			build(panel)
 		}

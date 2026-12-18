@@ -28,7 +28,7 @@ func (a *App) viewerBindings() (prevClick, nextClick, prevHold, nextHold SideBin
 // viewerSideShortcuts keeps the keyboard part of the bindings working without
 // the native side-button hook. Physical side buttons are handled by
 // viewerSideMouse because MyGo reports them only when they are released.
-func (a *App) viewerSideShortcuts(c *ui.Context) {
+func (a *App) viewerSideShortcuts() {
 	prev, next, prevHold, nextHold := a.viewerBindings()
 	seen := map[SideBinding]bool{}
 	for _, b := range []SideBinding{prev, next, prevHold, nextHold} {
@@ -40,7 +40,8 @@ func (a *App) viewerSideShortcuts(c *ui.Context) {
 		}
 		seen[b] = true
 		binding := b
-		c.OnWindowShortcut(binding.Mods, binding.Key, func() {
+		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
+		ui.Shortcut(binding.Mods, binding.Key, func() {
 			a.beginViewerShortcut(binding)
 		})
 	}

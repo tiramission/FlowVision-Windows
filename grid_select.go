@@ -2,6 +2,7 @@ package main
 
 import (
 	"flowvision/internal/components"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,7 +29,8 @@ func (a *App) openSelectMenu() {
 // selectMenuOverlay draws the selection popover above the grid menu's anchor,
 // so opening it from the menu feels like the menu folded into a submenu rather
 // than a second, unrelated panel.
-func (a *App) selectMenuOverlay(c *ui.Context) {
+func (a *App) selectMenuOverlay() {
+	c := ui.Current()
 	if !a.selectMenuOpen {
 		return
 	}
@@ -42,19 +44,27 @@ func (a *App) selectMenuOverlay(c *ui.Context) {
 		a.selectMenuOpen = false
 		return
 	}
-	ui.Overlay(c, func() {
-		windowW, windowH := c.Size()
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+		sz := c.Size().Peek()
+		windowW, windowH := sz.Width, sz.Height
 		// Anchor inside the content area, not at the raw click: the popover
 		// clamps itself to the window, and a click near the sidebar edge used
 		// to lay the menu over the sidebar instead of over the photos.
 		left := a.sidebarLayoutWidth(windowW) + 24
 		x := min(max(a.gridMenuX, left), windowW-8)
 		y := min(max(a.gridMenuY, titleBarHeight+toolbarHeight+8), windowH-bottomBarHeight-8)
-		anchor := ui.Box(c).Key("select-menu-anchor").
-			Absolute().Left(x).Top(y).Size(1, 1).PassThrough()
-		components.Popover(c, anchor, &a.selectMenuOpen, func(panel ui.Element) {
-			panel.Role(ui.RoleMenu).Focusable().MinWidth(200).MaxWidth(300).Padding(4).Gap(1)
-			a.buildSelectMenu(c, panel, tab)
+		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		anchor := ui.Box().Key("select-menu-anchor").
+			Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(1), s.Height(1)).PassThrough(true)
+		components.Popover(anchor, &a.selectMenuOpen, func(panel ui.Element) {
+			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
+			panel.Style(s.MinWidth(200), s.MaxWidth(300), s.Padding(4), s.Gap(1)).Role(ui.RoleMenu).Focusable()
+			a.buildSelectMenu(panel, tab)
 		})
 	})
 }
@@ -134,44 +144,45 @@ func (a *App) selectKind(kind string) {
 	a.refresh()
 }
 
-func (a *App) buildSelectMenu(c *ui.Context, panel ui.Element, tab *Tab) {
-	th := c.Theme()
+func (a *App) buildSelectMenu(panel ui.Element, tab *Tab) {
 	entries := a.selectMenuEntries(tab)
 	var rows []ui.Element
 	var enabled []bool
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, entry := range entries {
 		if entry.divider {
-			ui.Box(c).FillWidth().Height(1).Margin(4, 8, 4, 8).
-				Background(th.Border).Shrink(0)
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(4, 8, 4, 8), s.Background(s.Palette.
+				Border), s.NoShrink(true))
 			continue
 		}
-		row := ui.ButtonBase(c).Label(entry.label).Disabled(entry.disabled).
-			FillWidth().MinWidth(0).Padding(6, 8).Radius(6).
-			Justify(ui.Start).AlignItems(ui.Center).Gap(8).
-			Background(ui.Color{}).TextColor(th.Text)
+		row := ui.ButtonBase().Label(entry.label).Disabled(entry.disabled).
+			Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(6, 8), s.Radius(6), s.Justify(s.Start), s.Align(s.Center), s.Gap(8), s.Background(s.Transparent), s.TextColor(s.Palette.
+				Text))
 		row.Role(ui.RoleMenuItem)
-		switch {
-		case entry.disabled:
-			row.TextColor(th.TextMuted)
-		case row.Hovered() || row.Focused():
-			row.Background(th.Text.Alpha(.05))
+		row.Style(
+			s.Hover(s.Background(s.Palette.Text.Alpha(.05))),
+			s.Focused(s.Background(s.Palette.Text.Alpha(.05))),
+		)
+		if entry.disabled {
+			row.Style(s.TextColor(s.Palette.TextMuted))
 		}
 		row.Children(func() {
-			components.Text(c, entry.label).Grow(1).MinWidth(0).
+			components.Text(entry.label).Grow(1).MinWidth(0).
 				SingleLine().Ellipsis("…").FontSize(13)
 			if entry.shortcut != "" {
-				components.Text(c, entry.shortcut).Shrink(0).FontSize(11.5).
-					TextColor(th.TextMuted).MarginStart(16)
+				components.Text(entry.shortcut).Shrink(0).FontSize(11.5).
+					TextColor(s.Palette.TextMuted).MarginStart(16)
 			}
 		})
-		if row.Clicked() {
+		// TODO(mygo 1.0): this handler changes a.selectMenuOpen, a.gridMenuRefocus, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		row.OnClick(func() {
 			a.selectMenuOpen = false
 			a.gridMenuRefocus = true
-			a.gridFocusHandle.Focus(c)
+			a.gridFocusHandle.Focus()
 			if entry.action != nil {
 				a.later(entry.action)
 			}
-		}
+		})
 		rows = append(rows, row)
 		enabled = append(enabled, !entry.disabled)
 	}
@@ -186,21 +197,16 @@ func (a *App) buildSelectMenu(c *ui.Context, panel ui.Element, tab *Tab) {
 		}
 	}
 
-	switch {
-	case panel.Shortcut(0, ui.KeyDown):
-		moveGridMenuFocus(rows, enabled, 1)
-	case panel.Shortcut(0, ui.KeyUp):
-		moveGridMenuFocus(rows, enabled, -1)
-	case panel.Shortcut(0, ui.KeyHome):
-		moveGridMenuFocusTo(rows, enabled, 0, 1)
-	case panel.Shortcut(0, ui.KeyEnd):
-		moveGridMenuFocusTo(rows, enabled, len(rows)-1, -1)
-	case panel.OverlayShortcut(0, ui.KeyEscape):
-		// Escape backs out to the grid menu it came from, which is one level
-		// up rather than a jump to the grid.
+	panel.OnShortcut(0, ui.KeyDown, func() { moveGridMenuFocus(rows, enabled, 1) })
+	panel.OnShortcut(0, ui.KeyUp, func() { moveGridMenuFocus(rows, enabled, -1) })
+	panel.OnShortcut(0, ui.KeyHome, func() { moveGridMenuFocusTo(rows, enabled, 0, 1) })
+	panel.OnShortcut(0, ui.KeyEnd, func() { moveGridMenuFocusTo(rows, enabled, len(rows)-1, -1) })
+	// Escape backs out to the grid menu it came from, which is one level up
+	// rather than a jump to the grid.
+	panel.OnShortcut(0, ui.KeyEscape, func() {
 		a.selectMenuOpen = false
 		a.reopenGridMenu()
-	}
+	})
 }
 
 // reopenGridMenu restores the folder menu at the same anchor.

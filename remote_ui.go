@@ -8,6 +8,7 @@ import (
 
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -245,8 +246,7 @@ func (a *App) disconnectRemoteShare(share remoteShare) {
 }
 
 // sidebarRemoteRow is one saved connection.
-func (a *App) sidebarRemoteRow(c *ui.Context, share remoteShare) {
-	th := c.Theme()
+func (a *App) sidebarRemoteRow(share remoteShare) {
 	root := remoteRoot(share)
 	active := false
 	if t := a.tab(); t != nil {
@@ -262,18 +262,19 @@ func (a *App) sidebarRemoteRow(c *ui.Context, share remoteShare) {
 	} else {
 		tooltip = name + "\n" + root + "\n远程位置（只读）"
 	}
-	row := components.SidebarItemWithLeading(c, name, active, func(c *ui.Context, size float32) {
-		color := th.TextMuted.Alpha(.9)
+	row := components.SidebarItemWithLeading(name, active, func(size float32) {
+		color := s.Palette.TextMuted.Alpha(.9)
 		if active {
-			color = th.Accent
+			color = s.Palette.Accent
 		}
-		components.Icon(c, remoteProtocolIcon(share.Protocol)).Size(size, size).TextColor(color)
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		components.Icon(remoteProtocolIcon(share.Protocol)).Style(s.Width(size), s.Height(size), s.TextColor(color))
 	})
 	row.Key(root).Tooltip(tooltip)
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.goTo(root, true)
-	}
-	components.ContextMenu(c, row, func(m *components.Menu) {
+	})
+	components.ContextMenu(row.Element, func(m *components.Menu) {
 		if m.Item("打开").Chosen() {
 			a.later(func() { a.goTo(root, true) })
 		}
@@ -290,23 +291,25 @@ func (a *App) sidebarRemoteRow(c *ui.Context, share remoteShare) {
 }
 
 // remoteDialog is the add/edit connection dialog.
-func (a *App) remoteDialog(c *ui.Context) {
+func (a *App) remoteDialog() {
 	if !a.remoteDialogOpen {
 		return
 	}
-	th := c.Theme()
+
 	title := "添加远程位置"
 	if a.remoteEditing {
 		title = "编辑远程位置"
 	}
-	ui.Modal(c, &a.remoteDialogOpen, func() {
+	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep a.remoteDialogOpen in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
+	components.Dialog(&a.remoteDialogOpen, func(panel ui.Element) {
 		// Runs before any field is built, so the port it shows is the one the
 		// current protocol implies.
 		a.syncPortToProtocol()
-		ui.Column(c).Width(480).Gap(11).Children(func() {
-			dialogHeader(c, lucide.Network(), title, "连接只在应用内建立；远程位置为只读")
+		ui.Column().Style(s.Width(480), s.Gap(11)).Children(func() {
+			dialogHeader(lucide.Network(), title, "连接只在应用内建立；远程位置为只读")
 
-			ui.Row(c).Gap(6).Children(func() {
+			ui.Row().Style(s.Gap(6)).Children(func() {
 				for _, protocol := range []struct {
 					id    string
 					label string
@@ -316,39 +319,40 @@ func (a *App) remoteDialog(c *ui.Context) {
 					if a.remoteDraft.Protocol == protocol.id {
 						variant = components.ButtonPrimary
 					}
-					if components.Button(c, protocol.label, variant).Clicked() {
+					// TODO(mygo 1.0): this handler changes a.remoteDraft.Protocol, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					components.Button(protocol.label, variant).OnClick(func() {
 						if a.remoteDraft.Protocol != protocol.id {
 							a.remoteDraft.Protocol = protocol.id
 							a.refresh()
 						}
-					}
+					})
 				}
 			})
 
-			host := components.TextBox(c, &a.remoteDraft.Host, components.TextBoxOptions{}).AutoFocus()
+			host := components.TextBox(&a.remoteDraft.Host, components.TextBoxOptions{}).AutoFocus()
 			host.Label("主机").Placeholder("主机名或 IP，例如 nas 或 192.168.1.10")
 
-			ui.Row(c).Gap(8).FillWidth().Children(func() {
-				components.NumberInput(c, &a.remotePortDraft, 1, 65535, 1).Label("端口").Width(120)
-				user := components.TextBox(c, &a.remoteDraft.User, components.TextBoxOptions{}).Grow(1).MinWidth(0)
+			ui.Row().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
+				components.NumberInput(&a.remotePortDraft, 1, 65535, 1).Label("端口").Width(120)
+				user := components.TextBox(&a.remoteDraft.User, components.TextBoxOptions{}).Style(s.Grow(1), s.MinWidth(0))
 				user.Label("用户名").Placeholder("用户名（留空为匿名／当前会话）")
 			})
 
 			if a.remoteDraft.Protocol == remoteSMB {
-				share := components.TextBox(c, &a.remoteDraft.Share, components.TextBoxOptions{})
+				share := components.TextBox(&a.remoteDraft.Share, components.TextBoxOptions{})
 				share.Label("共享名").Placeholder("共享名，例如 photos")
 			} else {
-				base := components.TextBox(c, &a.remoteDraft.Base, components.TextBoxOptions{})
+				base := components.TextBox(&a.remoteDraft.Base, components.TextBoxOptions{})
 				base.Label("路径").Placeholder("路径（可选），例如 dav/photos")
 			}
 
 			// The alias is what the sidebar and breadcrumb show; the address
 			// stays available on hover and in the dialog, so a long share does
 			// not have to be read every time.
-			name := components.TextBox(c, &a.remoteDraft.Name, components.TextBoxOptions{})
+			name := components.TextBox(&a.remoteDraft.Name, components.TextBoxOptions{})
 			name.Label("别名").Placeholder("别名（可选），例如 家里照片")
 
-			pass := components.TextBox(c, &a.remotePass, components.TextBoxOptions{}).Password()
+			pass := components.TextBox(&a.remotePass, components.TextBoxOptions{}).Password(true)
 			pass.Label("密码")
 			if a.remoteEditing {
 				pass.Placeholder("留空表示沿用已保存的密码")
@@ -356,50 +360,52 @@ func (a *App) remoteDialog(c *ui.Context) {
 				pass.Placeholder("密码")
 			}
 
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				components.Switch(c, &a.remoteDraft.SavePass, "记住密码", components.SwitchOptions{Compact: true})
-				ui.Spacer(c)
-				components.Text(c, "DPAPI 加密后存在本机，仅此账号可解").FontSize(10).TextColor(th.TextMuted).SingleLine()
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				components.Switch(&a.remoteDraft.SavePass, "记住密码", components.SwitchOptions{Compact: true})
+				ui.Spacer()
+				components.Text("DPAPI 加密后存在本机，仅此账号可解").FontSize(10).TextColor(s.Palette.TextMuted).SingleLine()
 			})
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 			if a.remoteDraft.Protocol == remoteWebDAV {
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					components.Switch(c, &a.remoteDraft.Secure, "使用 HTTPS", components.SwitchOptions{Compact: true})
-					ui.Spacer(c)
-					components.Text(c, "群晖等 NAS 的 WebDAV 常是 http，按实际端口选").
-						FontSize(10).TextColor(th.TextMuted).SingleLine()
+				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+					components.Switch(&a.remoteDraft.Secure, "使用 HTTPS", components.SwitchOptions{Compact: true})
+					ui.Spacer()
+					components.Text("群晖等 NAS 的 WebDAV 常是 http，按实际端口选").
+						FontSize(10).TextColor(s.Palette.TextMuted).SingleLine()
 				})
 				// One switch, not a policy picker: a NAS certificate can be
 				// self-signed, expired or issued for another name, and all of
 				// those need the same thing. The warning is inline because the
 				// consequence is not obvious from the label alone.
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					components.Switch(c, &a.remoteDraft.SkipVerify, "跳过证书验证", components.SwitchOptions{Compact: true})
-					ui.Spacer(c)
+				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+					components.Switch(&a.remoteDraft.SkipVerify, "跳过证书验证", components.SwitchOptions{Compact: true})
+					ui.Spacer()
 					if a.remoteDraft.SkipVerify {
-						components.Text(c, "不校验证书，容易被中间人冒充").FontSize(10).
-							TextColor(th.Danger).SingleLine()
+						components.Text("不校验证书，容易被中间人冒充").FontSize(10).
+							TextColor(s.Palette.Danger).SingleLine()
 					} else {
-						components.Text(c, "证书自签名或已过期时打开").FontSize(10).
-							TextColor(th.TextMuted).SingleLine()
+						components.Text("证书自签名或已过期时打开").FontSize(10).
+							TextColor(s.Palette.TextMuted).SingleLine()
 					}
 				})
 			}
 
 			if a.remoteErr != "" {
-				components.Text(c, a.remoteErr).FontSize(11).TextColor(th.Danger)
+				components.Text(a.remoteErr).FontSize(11).TextColor(s.Palette.Danger)
 			}
 			if a.remoteBusy {
-				components.Text(c, "正在连接…").FontSize(11).TextColor(th.TextMuted)
+				components.Text("正在连接…").FontSize(11).TextColor(s.Palette.TextMuted)
 			}
 
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if components.Button(c, "取消", components.ButtonSecondary).Clicked() {
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				// TODO(mygo 1.0): this handler changes a.remoteDialogOpen, a.remoteEditID, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				components.Button("取消", components.ButtonSecondary).OnClick(func() {
 					a.remoteDialogOpen = false
 					a.remoteEditID = ""
-				}
-				if components.Button(c, "连接", components.ButtonPrimary).Clicked() {
+				})
+				components.Button("连接", components.ButtonPrimary).OnClick(func() {
 					a.later(a.commitRemoteShare)
-				}
+				})
 			})
 		})
 	})

@@ -60,7 +60,8 @@ func TestSmallImageReadsAsTheOriginal(t *testing.T) {
 	if got, _ := a.viewerQualityLabel(); got != "原图" {
 		t.Fatalf("a 2000x1500 picture at 2000x1500 reads as %q", got)
 	}
-	if a.viewerStatusItems(nil)[0].Strong {
+	// TODO(mygo 1.0): viewerStatusItems reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	if a.viewerStatusItems()[0].Strong {
 		t.Fatal("a settled original is shown as a pending state")
 	}
 
@@ -115,7 +116,8 @@ func TestQualityReadoutCarriesThePendingAndFailedStates(t *testing.T) {
 	if !strings.Contains(tip, "磁盘错误") {
 		t.Fatalf("failure tooltip lost the reason: %q", tip)
 	}
-	if stats := a.viewerStatusItems(nil); len(stats) == 0 || !stats[0].Danger {
+	// TODO(mygo 1.0): viewerStatusItems reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	if stats := a.viewerStatusItems(); len(stats) == 0 || !stats[0].Danger {
 		t.Fatal("the failure is not marked as one, so it cannot be coloured")
 	}
 }

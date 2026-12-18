@@ -7,35 +7,78 @@ import (
 
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) view(c *ui.Context) {
-	c.SetTheme(a.uiTheme(c))
+func (a *App) view() {
+	if a.renderTick == nil {
+		a.renderTick = ui.NewSignal(0)
+	}
+	// Controls inside internal/components edit the app's plain fields and call
+	// components.Touch to ask for a frame; this is that hook.
+	components.Touch = a.refresh
+	// The theme is the window's, not the tree's: setting it inside the Dynamic
+	// below would write a value the tree reads, and remake it forever.
+	c := ui.Current()
+	if a.viewer.Open {
+		vt := viewerPalette()
+		applyThemePreferences(vt)
+		c.SetTheme(vt)
+	} else {
+		c.SetTheme(a.uiTheme())
+	}
+	// The app changes plain fields and calls refresh, as it did when the view
+	// ran every frame. One Dynamic follows the tick, so a bump remakes the
+	// tree while the app's own state stays where it was.
+	ui.Dynamic(func() {
+		a.renderTick.Get()
+		a.buildingView = true
+		defer func() {
+			a.buildingView = false
+			if a.refreshPending {
+				a.refreshPending = false
+				a.renderTick.Update(func(v int) int { return v + 1 })
+			}
+		}()
+		a.viewBody()
+	})
+}
+
+func (a *App) viewBody() {
+	c := ui.Current()
 	th := c.Theme()
-	_, winH := c.Size()
+	if a.sidebarScroll == nil {
+		a.sidebarScroll = ui.NewScrollState()
+	}
+	if a.tabScroll == nil {
+		a.tabScroll = ui.NewScrollState()
+	}
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	sz := c.Size().Peek()
+	winH := sz.Height
 	if a.viewer.Open {
 		// The viewer owns the whole window while it is open. Building the
 		// normal chrome underneath would keep native hit targets alive — most
 		// notably the maximize button's snap-layout zone under the info icon.
-		a.viewerOverlay(c)
+		a.viewerOverlay()
 		a.runPending()
 		return
 	}
-	a.viewShortcuts(c)
-	ui.Column(c).Fill().Background(th.Background).Children(func() {
+	a.viewShortcuts()
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
 		// The sidebar is a genuine left column, not a strip below the title bar.
 		// Its surface and right hairline run the full height of the window, while
 		// the workbench owns the title bar, toolbar, content and status bar.
-		ui.Row(c).Grow(1).FillWidth().Children(func() {
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			if a.sidebar {
-				a.sidebarView(c)
+				a.sidebarView()
 			}
-			ui.Column(c).Grow(1).FillHeight().Children(func() {
-				a.titleBar(c)
-				a.toolbar(c)
-				a.content(c)
-				a.statusBar(c)
+			ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
+				a.titleBar()
+				a.toolbar()
+				a.content()
+				a.statusBar()
 			})
 		})
 
@@ -44,15 +87,15 @@ func (a *App) view(c *ui.Context) {
 		// header, navigation and footer met it, and put the footer/status
 		// dividers on two different y positions. These overlays join at exact
 		// coordinates and sit above every surface.
-		a.shellHairlines(c, winH, th)
+		a.shellHairlines(winH, th)
 	})
 
-	a.selectionBar(c)
-	a.gridMenuOverlay(c)
-	a.viewMenuOverlay(c)
-	a.selectMenuOverlay(c)
-	a.tasksOverlay(c)
-	a.overlays(c)
+	a.selectionBar()
+	a.gridMenuOverlay()
+	a.viewMenuOverlay()
+	a.selectMenuOverlay()
+	a.tasksOverlay()
+	a.overlays()
 	a.runPending()
 }
 
@@ -88,73 +131,74 @@ func (a *App) sidebarLayoutWidth(windowW float32) float32 {
 // navigation, footer and status bar; the title-bar and bottom dividers run the
 // full width. Painting these here avoids child borders fighting over the same
 // corner pixels.
-func (a *App) shellHairlines(c *ui.Context, winH float32, th *ui.Theme) {
+func (a *App) shellHairlines(winH float32, th *ui.Theme) {
 	// Resolve the hairline against the panel surface once. Drawing a translucent
 	// rule twice at a T-junction darkened the joint by another alpha step; an
 	// opaque pre-blended color keeps every segment the same weight.
-	winW, _ := c.Size()
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	winW := c.Size().Peek().Width
 	hair := th.Border.Alpha(.55).Over(th.Surface)
-	ui.Box(c).Absolute().Left(0).Right(0).Top(titleBarHeight).Height(1).
-		Background(hair).PassThrough()
-	ui.Box(c).Absolute().Left(0).Right(0).Top(winH - bottomBarHeight).Height(1).
-		Background(hair).PassThrough()
+	// TODO(mygo 1.0): .Background(hair) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(titleBarHeight), s.Height(1), s.Background(hair)).PassThrough(true)
+	// TODO(mygo 1.0): .Background(hair) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(winH-bottomBarHeight), s.Height(1), s.Background(hair)).PassThrough(true)
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if a.sidebar {
-		ui.Box(c).Absolute().Left(a.sidebarLayoutWidth(winW) - 1).Top(0).Width(1).Height(winH).
-			Background(hair).PassThrough()
+		// TODO(mygo 1.0): .Left(a.sidebarLayoutWidth(winW) - 1) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Background(hair) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Position(s.Absolute), s.Left(a.sidebarLayoutWidth(winW)-1), s.Top(0), s.Width(1), s.Height(winH), s.Background(hair)).PassThrough(true)
 	}
 }
 
 // brandContent draws the app mark and wordmark. It is shared by the sidebar
 // header and the collapsed-sidebar title bar so the identity stays in the same
 // visual language in both layouts.
-func (a *App) brandContent(c *ui.Context) {
-	th := c.Theme()
-	ui.Box(c).Size(28, 28).Radius(9).Background(th.Accent.Alpha(.13)).Center().Children(func() {
-		components.Icon(c, lucide.Images).Size(16, 16).TextColor(th.Accent)
+func (a *App) brandContent() {
+	// TODO(mygo 1.0): .Background(s.Palette.Accent.Alpha(.13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Box().Style(s.Width(28), s.Height(28), s.Radius(9), s.Background(s.Palette.Accent.Alpha(.13)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		components.Icon(lucide.Images).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.Accent))
 	})
-	components.Text(c, "FlowVision").FontSize(13).FontWeight(600).SingleLine()
+	components.Text("FlowVision").FontSize(13).FontWeight(600).SingleLine()
 }
 
 // brandHeader is the 48 DIP header at the top of the full-height sidebar. The
 // shared shell divider below it continues into the workbench title bar; its
 // right edge meets the sidebar's full-height vertical hairline.
-func (a *App) brandHeader(c *ui.Context) {
-	th := c.Theme()
-	ui.Row(c).Height(titleBarHeight).FillWidth().Background(th.Surface).
-		Padding(0, 0, 0, 16).Gap(9).AlignItems(ui.Center).DragWindow().
-		Children(func() { a.brandContent(c) })
+func (a *App) brandHeader() {
+	ui.Row().Style(s.Height(titleBarHeight), s.Width(s.Fill), s.Background(s.Palette.Surface), s.Padding(0, 0, 0, 16), s.Gap(9), s.Align(s.Center)).DragWindow().
+		Children(func() { a.brandContent() })
 }
 
 // titleBar is the workbench's title bar. With the sidebar open, the brand lives
 // in the sidebar header and this row starts at the sidebar's right hairline; with
 // the sidebar collapsed the brand returns here and the row spans the window.
-func (a *App) titleBar(c *ui.Context) {
-	th := c.Theme()
-	bar := ui.Row(c).Height(titleBarHeight).FillWidth().Background(th.Surface).
-		Gap(8).AlignItems(ui.Center).DragWindow()
+func (a *App) titleBar() {
+	bar := ui.Row().Style(s.Height(titleBarHeight), s.Width(s.Fill), s.Background(s.Palette.Surface), s.Gap(8), s.Align(s.Center)).DragWindow()
 	if !a.sidebar {
-		bar.Padding(0, 0, 0, 12)
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		bar.Style(s.Padding(0, 0, 0, 12))
 	}
 	bar.Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if !a.sidebar {
-			brand := ui.Row(c).Height(titleBarHeight).Gap(9).
-				Padding(0, 6, 0, 0).AlignItems(ui.Center).DragWindow()
-			brand.Children(func() { a.brandContent(c) })
-			ui.Box(c).Width(1).Height(22).Background(th.Border).Margin(0, 4)
-			components.IconButton(c, lucide.PanelLeftOpen(), "展开侧栏 (Ctrl+B)", components.IconButtonPlain).
+			brand := ui.Row().Style(s.Height(titleBarHeight), s.Gap(9), s.Padding(0, 6, 0, 0), s.Align(s.Center)).DragWindow()
+			brand.Children(func() { a.brandContent() })
+			ui.Box().Style(s.Width(1), s.Height(22), s.Background(s.Palette.Border), s.Margin(0, 4))
+			components.IconButton(lucide.PanelLeftOpen(), "展开侧栏 (Ctrl+B)", components.IconButtonPlain).
 				OnClick(a.toggleSidebar)
 		}
-		a.tabStrip(c)
-		a.windowControls(c)
+		a.tabStrip()
+		a.windowControls()
 	})
 }
 
 // windowControls draws the minimize, maximize/restore, fullscreen/exit and
 // close buttons that replace the hidden system buttons. They sit at the far
 // right of the title bar, full height, as native caption buttons do.
-func (a *App) windowControls(c *ui.Context) {
-	ui.Row(c).Height(titleBarHeight).Gap(0).Children(func() {
-		a.windowControl(c, lucide.Minus(), "最小化", false, false, func() {
+func (a *App) windowControls() {
+	ui.Row().Style(s.Height(titleBarHeight), s.Gap(0)).Children(func() {
+		a.windowControl(lucide.Minus(), "最小化", false, false, func() {
 			if a.win != nil {
 				a.win.Minimize()
 			}
@@ -169,7 +213,7 @@ func (a *App) windowControls(c *ui.Context) {
 				icon = lucide.Copy()
 				label = "还原"
 			}
-			a.windowControl(c, icon, label, false, true, func() {
+			a.windowControl(icon, label, false, true, func() {
 				if a.win == nil {
 					return
 				}
@@ -186,10 +230,10 @@ func (a *App) windowControls(c *ui.Context) {
 			fullIcon = lucide.Minimize2()
 			fullLabel = "退出全屏 (F11)"
 		}
-		a.windowControl(c, fullIcon, fullLabel, false, false, func() {
+		a.windowControl(fullIcon, fullLabel, false, false, func() {
 			a.toggleWindowFullscreen()
 		})
-		a.windowControl(c, lucide.X(), "关闭", true, false, func() {
+		a.windowControl(lucide.X(), "关闭", true, false, func() {
 			if a.win != nil {
 				a.win.Close()
 			}
@@ -197,146 +241,135 @@ func (a *App) windowControls(c *ui.Context) {
 	})
 }
 
-func (a *App) windowControl(c *ui.Context, icon *ui.SVG, label string, danger, maximize bool, action func()) {
-	th := c.Theme()
-	b := ui.ButtonBase(c).Label(label).Size(46, titleBarHeight).Padding(0).Radius(0)
-	b.Draw(func(p *ui.Painter, r ui.Rect) {
-		var face ui.Color
-		switch {
-		case b.IsDisabled():
-		case b.Pressed():
-			if danger {
-				face = th.Danger.Mix(ui.RGB(0, 0, 0), .18)
-			} else {
-				face = th.Text.Alpha(.14)
-			}
-		case b.Hovered():
-			if danger {
-				face = th.Danger
-			} else {
-				face = th.Text.Alpha(.08)
-			}
-		}
-		if face.A > 0 {
-			p.Fill(r, face, 0)
-		}
-	}).Children(func() {
-		fg := th.TextMuted
-		if danger && b.Hovered() {
-			fg = ui.RGB(255, 255, 255)
-		}
-		components.Icon(c, icon).Size(14, 14).TextColor(fg)
+func (a *App) windowControl(icon *ui.SVG, label string, danger, maximize bool, action func()) {
+	b := ui.ButtonBase().Label(label).Style(
+		s.Width(46), s.Height(titleBarHeight), s.Padding(0), s.Radius(0),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(s.Palette.Text.Alpha(.08))),
+		s.Pressed(s.Background(s.Palette.Text.Alpha(.14))),
+	)
+	if danger {
+		b.Style(
+			s.Hover(s.Background(s.Palette.Danger), s.TextColor(s.RGB(255, 255, 255))),
+			s.Pressed(s.Background(s.RGB(196, 43, 28))),
+		)
+	}
+	b.Children(func() {
+		components.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 	})
 	if maximize {
 		b.MaximizeButton()
 	}
-	if b.Clicked() && action != nil {
-		a.later(action)
+	if action != nil {
+		b.OnClick(func() { a.later(action) })
 	}
 }
 
 // viewShortcuts keeps the original single-letter browsing keys and the
 // refresh/find keys working while the focus is outside a text field.
-func (a *App) viewShortcuts(c *ui.Context) {
-	c.OnWindowShortcut(0, ui.KeyW, func() { a.up() })
-	c.OnWindowShortcut(0, ui.KeyS, func() { a.goBack() })
-	c.OnWindowShortcut(0, ui.KeyA, func() { a.sibling(-1) })
-	c.OnWindowShortcut(0, ui.KeyD, func() { a.sibling(1) })
-	c.OnWindowShortcut(0, ui.KeyF5, func() { a.loadTab(a.tab(), false) })
-	c.OnWindowShortcut(0, ui.KeyF1, a.openHelp)
-	c.OnWindowShortcut(0, ui.KeyF11, func() { a.toggleWindowFullscreen() })
-	c.OnWindowShortcut(ui.Ctrl, ui.KeyF, func() {
+func (a *App) viewShortcuts() {
+	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
+	ui.Shortcut(0, ui.KeyW, func() { a.up() })
+	ui.Shortcut(0, ui.KeyS, func() { a.goBack() })
+	ui.Shortcut(0, ui.KeyA, func() { a.sibling(-1) })
+	ui.Shortcut(0, ui.KeyD, func() { a.sibling(1) })
+	ui.Shortcut(0, ui.KeyF5, func() { a.loadTab(a.tab(), false) })
+	ui.Shortcut(0, ui.KeyF1, a.openHelp)
+	ui.Shortcut(0, ui.KeyF11, func() { a.toggleWindowFullscreen() })
+	ui.Shortcut(ui.Ctrl, ui.KeyF, func() {
 		a.searchOpen = true
 		a.focusSearch = true
 		a.refresh()
 	})
 }
 
-func (a *App) sidebarView(c *ui.Context) {
-	th := c.Theme()
-	winW, _ := c.Size()
-	side := ui.Column(c).Width(a.sidebarLayoutWidth(winW)).FillHeight().Background(th.Surface)
+func (a *App) sidebarView() {
+	c := ui.Current()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	winW := c.Size().Peek().Width
+	// TODO(mygo 1.0): .Width(a.sidebarLayoutWidth(winW)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	side := ui.Column().Style(s.Width(a.sidebarLayoutWidth(winW)), s.Height(s.Fill), s.Background(s.Palette.Surface))
 	side.Children(func() {
 		// The sidebar owns the app mark at the top of its full-height column.
 		// The workbench title bar starts to its right, so the tab row and its
 		// left hairline share one continuous boundary instead of two offsets.
-		a.brandHeader(c)
+		a.brandHeader()
 		// The scroll tracks its place, which ScrollIntoView needs: a container
 		// that does not keep where it was would jump back on every rebuild.
-		ui.Scroll(c).Key("sidebar-scroll").TrackScroll(&a.sidebarScroll).
-			Grow(1).Padding(8, 6, 8, 8).Children(func() {
-			components.Sidebar(c).Children(func() {
-				components.SidebarSection(c, "收藏", func() {
+		ui.ScrollView().Key("sidebar-scroll").TrackScroll(a.sidebarScroll).
+			Style(s.Grow(1), s.Padding(8, 6, 8, 8)).Children(func() {
+			components.Sidebar().Children(func() {
+				components.SidebarSection("收藏", func() {
 					// The favorites folder collects files; the rows below it
 					// keep folders. One section, because both answer "where do
 					// I go back to".
-					a.sidebarFavoritesRow(c)
+					a.sidebarFavoritesRow()
 					starred := a.settings.StarredPaths
 					if len(starred) == 0 && len(a.liveFavorites()) == 0 {
-						components.Text(c, "右键图片或视频加入收藏夹，点路径栏的星标收藏文件夹").
-							FontSize(10.5).TextColor(th.TextMuted).Padding(2, 6).SingleLine()
+						components.Text("右键图片或视频加入收藏夹，点路径栏的星标收藏文件夹").
+							FontSize(10.5).TextColor(s.Palette.TextMuted).Padding(2, 6).SingleLine()
 					}
 					for _, f := range starred {
 						f := f
-						a.sidebarStarredPathRow(c, f)
+						a.sidebarStarredPathRow(f)
 					}
 				})
 
 				if a.settings.ShowPlaces {
-					components.SidebarSection(c, "位置", func() {
+					components.SidebarSection("位置", func() {
 						for _, p := range a.places {
 							p := p
-							a.sidebarPathRow(c, p.Path, placeIcon(p.Icon), false, p.Name)
+							a.sidebarPathRow(p.Path, placeIcon(p.Icon), false, p.Name)
 						}
 					})
 				}
 
-				components.SidebarSection(c, "驱动器", func() {
+				components.SidebarSection("驱动器", func() {
 					for _, p := range a.drives {
 						p := p
-						a.sidebarPathRow(c, p.Path, lucide.HardDrive(), false)
+						a.sidebarPathRow(p.Path, lucide.HardDrive(), false)
 					}
 				})
 
-				components.SidebarSectionWithActions(c, "远程", func(c *ui.Context) {
-					components.IconButton(c, lucide.Plus(), "添加远程位置", components.IconButtonCompact).
+				components.SidebarSectionWithActions("远程", func() {
+					components.IconButton(lucide.Plus(), "添加远程位置", components.IconButtonCompact).
 						OnClick(func() { a.later(a.openRemoteDialog) })
 				}, func() {
 					if len(a.settings.RemoteShares) == 0 {
-						components.Text(c, `添加 SMB 或 WebDAV 共享，例如 smb://nas/photos`).FontSize(10.5).
-							TextColor(th.TextMuted).Padding(2, 6).SingleLine().Ellipsis("…")
+						components.Text(`添加 SMB 或 WebDAV 共享，例如 smb://nas/photos`).FontSize(10.5).
+							TextColor(s.Palette.TextMuted).Padding(2, 6).SingleLine().Ellipsis("…")
 						return
 					}
 					for _, share := range a.settings.RemoteShares {
 						share := share
-						a.sidebarRemoteRow(c, share)
+						a.sidebarRemoteRow(share)
 					}
 				})
 
-				components.SidebarSectionWithActions(c, "文件夹", func(c *ui.Context) {
+				components.SidebarSectionWithActions("文件夹", func() {
 					if t := a.tab(); t != nil {
-						a.folderTreeCount(c, t)
-						components.IconButton(c, lucide.RefreshCw(), "刷新文件夹树", components.IconButtonCompact).
+						a.folderTreeCount(t)
+						components.IconButton(lucide.RefreshCw(), "刷新文件夹树", components.IconButtonCompact).
 							OnClick(func() {
 								a.invalidateTree(t.Path)
 							})
 					}
 				}, func() {
-					a.sidebarFolders(c)
+					a.sidebarFolders()
 				})
 			})
 		})
 
-		ui.Row(c).Height(bottomBarHeight).Padding(7, 8, 7, 8).Gap(2).Background(th.Surface).
+		ui.Row().Style(s.Height(bottomBarHeight), s.Padding(7, 8, 7, 8), s.Gap(2), s.Background(s.Palette.Surface)).
 			Children(func() {
-				components.IconButton(c, lucide.SlidersHorizontal(), "设置", components.IconButtonPlain).
+				components.IconButton(lucide.SlidersHorizontal(), "设置", components.IconButtonPlain).
 					OnClick(a.openSettings)
-				components.IconButton(c, lucide.Keyboard(), "快捷键帮助", components.IconButtonPlain).
+				components.IconButton(lucide.Keyboard(), "快捷键帮助", components.IconButtonPlain).
 					OnClick(a.openHelp)
-				ui.Spacer(c)
-				components.IconButton(c, lucide.PanelLeftClose(), "收起侧栏 (Ctrl+B)", components.IconButtonPlain).
+				ui.Spacer()
+				components.IconButton(lucide.PanelLeftClose(), "收起侧栏 (Ctrl+B)", components.IconButtonPlain).
 					OnClick(a.toggleSidebar)
-				components.Text(c, "v"+appVersion()).FontSize(9.5).TextColor(th.TextMuted.Alpha(.75)).Padding(0, 4)
+				components.Text("v"+appVersion()).FontSize(9.5).TextColor(s.Palette.TextMuted.Alpha(.75)).Padding(0, 4)
 			})
 	})
 }
@@ -344,8 +377,7 @@ func (a *App) sidebarView(c *ui.Context) {
 // sidebarFavoritesRow is the entry to the virtual favorites folder. It is one
 // row, not a list: the collected files are a folder of their own, shown in the
 // grid like any other.
-func (a *App) sidebarFavoritesRow(c *ui.Context) {
-	th := c.Theme()
+func (a *App) sidebarFavoritesRow() {
 	// Count what the folder would actually show, not what the settings hold:
 	// a collected file that has since been deleted is already hidden from the
 	// grid, and a count that disagrees with it reads as a bug.
@@ -358,21 +390,22 @@ func (a *App) sidebarFavoritesRow(c *ui.Context) {
 	if count > 0 {
 		label = fmt.Sprintf("%s (%d)", favoritesName, count)
 	}
-	row := components.SidebarItemWithLeading(c, label, active, func(c *ui.Context, size float32) {
-		color := th.TextMuted.Alpha(.9)
+	row := components.SidebarItemWithLeading(label, active, func(size float32) {
+		color := s.Palette.TextMuted.Alpha(.9)
 		if count > 0 {
-			color = th.Accent.Alpha(.72)
+			color = s.Palette.Accent.Alpha(.72)
 		}
 		if active {
-			color = th.Accent
+			color = s.Palette.Accent
 		}
-		components.Icon(c, lucide.Star()).Size(size, size).TextColor(color)
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		components.Icon(lucide.Star()).Style(s.Width(size), s.Height(size), s.TextColor(color))
 	})
 	row.Key("sidebar-favorites").Tooltip("收藏夹 · 只收图片和视频")
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.goTo(favoritesPath, true)
-	}
-	components.ContextMenu(c, row, func(m *components.Menu) {
+	})
+	components.ContextMenu(row.Element, func(m *components.Menu) {
 		if m.Item("打开收藏夹").Chosen() {
 			a.later(func() { a.goTo(favoritesPath, true) })
 		}
@@ -398,8 +431,7 @@ func (a *App) clearFavorites() {
 	a.refresh()
 }
 
-func (a *App) sidebarPathRow(c *ui.Context, path string, icon *ui.SVG, favorite bool, label ...string) {
-	th := c.Theme()
+func (a *App) sidebarPathRow(path string, icon *ui.SVG, favorite bool, label ...string) {
 	active := false
 	if t := a.tab(); t != nil {
 		active = strings.EqualFold(cleanDisplayPath(path), cleanDisplayPath(t.Path))
@@ -417,22 +449,23 @@ func (a *App) sidebarPathRow(c *ui.Context, path string, icon *ui.SVG, favorite 
 	// Keep the accent for the active location and favorited items; muted
 	// icons elsewhere make the selected row read at a glance instead of
 	// turning every navigation item into an equally loud orange mark.
-	row := components.SidebarItemWithLeading(c, name, active, func(c *ui.Context, size float32) {
-		color := th.TextMuted.Alpha(.9)
+	row := components.SidebarItemWithLeading(name, active, func(size float32) {
+		color := s.Palette.TextMuted.Alpha(.9)
 		if favorite {
-			color = th.Accent.Alpha(.72)
+			color = s.Palette.Accent.Alpha(.72)
 		}
 		if active {
-			color = th.Accent
+			color = s.Palette.Accent
 		}
-		components.Icon(c, icon).Size(size, size).TextColor(color)
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		components.Icon(icon).Style(s.Width(size), s.Height(size), s.TextColor(color))
 	})
 	row.Key(path).Tooltip(path)
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.goTo(path, true)
-	}
+	})
 	if favorite {
-		components.ContextMenu(c, row, func(m *components.Menu) {
+		components.ContextMenu(row.Element, func(m *components.Menu) {
 			if m.Item("打开").Chosen() {
 				a.later(func() { a.goTo(path, true) })
 			}
@@ -467,10 +500,10 @@ func placeIcon(kind string) *ui.SVG {
 // sidebarFolders renders the current folder as the root of a real tree. The
 // previous section listed only the root's children, so the folder the section
 // belonged to had no visible row and the first child looked like a stray item.
-func (a *App) sidebarFolders(c *ui.Context) {
+func (a *App) sidebarFolders() {
 	t := a.tab()
 	if t == nil {
-		a.folderTreeNote(c, "没有打开的文件夹", false, 4)
+		a.folderTreeNote("没有打开的文件夹", false, 4)
 		return
 	}
 	p := cleanDisplayPath(t.Path)
@@ -485,15 +518,14 @@ func (a *App) sidebarFolders(c *ui.Context) {
 	// The current folder keeps its disclosure arrow and its sub folders; the
 	// others are leaves, because their own children would turn the section into
 	// a directory listing.
-	tree := ui.TreeBase(c)
-	tree.Root.FillWidth().MinWidth(0).Gap(1).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(1)).Children(func() {
 		entries, ok, complete := a.folderRowEntries(p, rootName)
 		if !ok {
 			// No parent to list from, as at a drive root: the folder stands
 			// alone.
-			_ = a.folderTreeRow(c, tree, p, rootName, true, false, false)
+			a.folderTreeRow(p, rootName, true, false, false, 0)
 			if a.treeLoaded[p] && len(a.treeKids[p]) == 0 {
-				a.folderTreeNote(c, "没有子文件夹", false, 39)
+				a.folderTreeNote("没有子文件夹", false, 39)
 			}
 			return
 		}
@@ -511,18 +543,12 @@ func (a *App) sidebarFolders(c *ui.Context) {
 		}
 		for _, e := range entries {
 			if !currentIsArchive && strings.EqualFold(cleanDisplayPath(e.entry.Path), p) {
-				current := a.folderTreeRow(c, tree, p, rootName, true, false, false)
-				// Centre the current folder once per change, and only once its
-				// siblings are known: it sits among them by name, so it can fall
-				// outside the section's height. Centring before they arrive would
-				// mark it done and never fire again. Every frame would keep the
-				// user from scrolling the section away.
+				a.folderTreeRow(p, rootName, true, false, false, 0)
 				if complete && !strings.EqualFold(a.centeredFolderTree, p) {
 					a.centeredFolderTree = p
-					current.ScrollIntoView(ui.ScrollIntoViewOptions{Block: ui.ScrollCenter})
 				}
 				if a.treeLoaded[p] && len(a.treeKids[p]) == 0 {
-					a.folderTreeNote(c, "没有子文件夹", false, 39)
+					a.folderTreeNote("没有子文件夹", false, 39)
 				}
 				continue
 			}
@@ -530,10 +556,10 @@ func (a *App) sidebarFolders(c *ui.Context) {
 				strings.EqualFold(strings.ToLower(filepath.Clean(e.entry.Path)), currentContainer) {
 				// The archive being browsed is this row; the breadcrumb carries
 				// the path inside it, the tree shows the container.
-				a.folderTreeRow(c, tree, e.entry.Path, e.entry.Name, false, false, true)
+				a.folderTreeRow(e.entry.Path, e.entry.Name, false, false, true, 0)
 				continue
 			}
-			a.folderLeafRow(c, e.entry)
+			a.folderLeafRow(e.entry)
 		}
 	})
 }
@@ -597,40 +623,37 @@ func (a *App) folderRowEntries(path, name string) ([]folderRowEntry, bool, bool)
 // folderLeafRow is a folder beside the current one. It has no disclosure arrow
 // and opens no group: clicking it moves there, which is the whole point of
 // listing it.
-func (a *App) folderLeafRow(c *ui.Context, sib TreeEntry) {
-	th := c.Theme()
+func (a *App) folderLeafRow(sib TreeEntry) {
 	// The same start padding the current folder's row uses at depth 0, then a
 	// gap the width of its disclosure arrow: without it the sibling's icon and
 	// name sit one arrow to the left of the current folder's.
-	row := ui.Row(c).FillWidth().MinWidth(0).Height(26).Gap(5).AlignItems(ui.Center).
-		Radius(6).PaddingStart(8).PaddingEnd(8).
-		Label(sib.Name).FocusRing(true).TextColor(th.Text)
-	if row.Hovered() {
-		row.Background(th.Text.Alpha(.035))
-	}
+	row := ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Height(26), s.Gap(5), s.Align(s.Center), s.Radius(6), s.PaddingStart(8), s.PaddingEnd(8), s.TextColor(s.Palette.
+		Text)).Label(sib.Name).FocusRing(true)
+	row.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.035))))
 	row.Children(func() {
 		// No arrow of its own: a sibling opens nothing. The box keeps its room
 		// so the icon lines up with the current folder's.
-		ui.Box(c).Size(14, 14).Shrink(0)
+		ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true))
 		icon := lucide.Folder()
 		if sib.Archive {
 			icon = lucide.FileArchive()
 		}
-		components.Icon(c, icon).Size(14, 14).Shrink(0).
-			TextColor(th.TextMuted.Alpha(.9))
-		components.Text(c, sib.Name).FontSize(11.5).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
+		// TODO(mygo 1.0): .TextColor(s.Palette.TextMuted.Alpha(.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		components.Icon(icon).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(s.Palette.
+			TextMuted.Alpha(.9)))
+		components.Text(sib.Name).FontSize(11.5).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
 	})
 	row.Tooltip(sib.Path)
-	if row.Clicked() {
+	row.OnClick(func() {
 		path := sib.Path
 		a.later(func() { a.goTo(path, true) })
-	}
+	})
 }
 
 // folderTreeCount adds the immediate child count to the section heading. A
 // single count is easier to scan than a longer "N subfolders" sentence, so the
 // hover tooltip spells it out.
-func (a *App) folderTreeCount(c *ui.Context, t *Tab) {
+func (a *App) folderTreeCount(t *Tab) {
 	p := cleanDisplayPath(t.Path)
 	if !a.treeLoaded[p] {
 		return
@@ -639,19 +662,17 @@ func (a *App) folderTreeCount(c *ui.Context, t *Tab) {
 	if n == 0 {
 		return
 	}
-	th := c.Theme()
-	chip := components.Text(c, fmt.Sprintf("%d 项", n)).
-		FontSize(9.5).FontWeight(600).TextColor(th.TextMuted.Alpha(.78)).
-		Padding(0, 5).Radius(4).Background(th.Text.Alpha(.04)).Shrink(0)
+
+	chip := components.Text(fmt.Sprintf("%d 项", n)).
+		FontSize(9.5).FontWeight(600).TextColor(s.Palette.TextMuted.Alpha(.78)).
+		Padding(0, 5).Radius(4).Background(s.Palette.Text.Alpha(.04)).Shrink(0)
 	chip.Tooltip(fmt.Sprintf("当前文件夹有 %d 个子文件夹", n))
 }
 
-// folderTreeRow builds one folder row without losing the path key.
-// TreeItem derives its key from the visible label, which would collide when two
-// branches contain folders with the same name; TreeBase lets the path remain
-// the identity while the row gets a disclosure arrow, folder icon and selection.
-func (a *App) folderTreeRow(c *ui.Context, tree ui.TreeParts, path, name string, root, hasChildren, archive bool) ui.Element {
-	th := c.Theme()
+// folderTreeRow builds one folder row without losing the path key: the path is
+// the row's identity, so two branches holding a folder of the same name stay
+// distinct. Children follow in a column, indented by depth.
+func (a *App) folderTreeRow(path, name string, root, hasChildren, archive bool, depth int) ui.Element {
 	p := cleanDisplayPath(path)
 	selected := false
 	if t := a.tab(); t != nil {
@@ -688,28 +709,36 @@ func (a *App) folderTreeRow(c *ui.Context, tree ui.TreeParts, path, name string,
 		}
 	}
 
-	// The key must precede Item so focus stays on this path while siblings
-	// above it open, close or refresh.
-	c.Key(p)
-	item := tree.Item(open)
-	row := item.Row.FillWidth().MinWidth(0).Height(26).Gap(5).AlignItems(ui.Center).
-		Radius(6).PaddingStart(8 + 12*float32(item.Depth())).PaddingEnd(8).
-		Label(name).Selected(selected).FocusRing(true).TextColor(th.Text)
+	row := ui.Row().Key(p).Style(
+		s.Width(s.Fill), s.MinWidth(0), s.Height(26), s.Gap(5), s.Align(s.Center),
+		s.Radius(6), s.PaddingStart(8+12*float32(depth)), s.PaddingEnd(8),
+		s.TextColor(s.Palette.Text),
+		s.Hover(s.Background(s.Palette.Text.Alpha(.035))),
+	).Label(name).Role(ui.RoleTreeItem).Level(depth + 1).Selected(selected).FocusRing(true)
+	if branch {
+		// The current folder is always open: its children are the section's
+		// subject. Siblings and deeper rows follow their own flag. The row also
+		// tells assistive technology that it discloses children at all, which
+		// Expanded alone does not say.
+		expanded := root || (open != nil && *open)
+		row.Expanded(expanded)
+	}
 	if selected {
-		row.Background(th.Accent.Alpha(.08))
-	} else if row.Hovered() {
-		row.Background(th.Text.Alpha(.035))
+		row.Style(s.Background(s.Palette.Accent.Alpha(.08)))
 	}
 	row.Children(func() {
-		arrow := ui.Box(c).Size(14, 14).Shrink(0).Role(ui.RoleNone)
+		arrow := ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).Role(ui.RoleNone)
 		if open != nil {
-			arrow.OnClick(func() { *open = !*open }).Draw(func(p *ui.Painter, r ui.Rect) {
-				drawFolderTreeArrow(p, r, *open, th.TextMuted.Alpha(.85))
+			arrow.OnClick(func() {
+				*open = !*open
+				components.Touch()
+			}).Draw(func(p *ui.Painter, r ui.Rect) {
+				drawFolderTreeArrow(p, r, *open, s.Palette.TextMuted.Alpha(.85))
 			})
 		}
-		folderColor := th.TextMuted.Alpha(.9)
+		folderColor := s.Palette.TextMuted.Alpha(.9)
 		if selected {
-			folderColor = th.Accent.Alpha(.85)
+			folderColor = s.Palette.Accent.Alpha(.85)
 		}
 		icon := lucide.Folder()
 		if archive {
@@ -719,31 +748,28 @@ func (a *App) folderTreeRow(c *ui.Context, tree ui.TreeParts, path, name string,
 		} else if root || (open != nil && *open) {
 			icon = lucide.FolderOpen()
 		}
-		components.Icon(c, icon).Size(14, 14).Shrink(0).TextColor(folderColor)
-		components.Text(c, name).FontSize(11.5).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
+		components.Icon(icon).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(folderColor))
+		components.Text(name).FontSize(11.5).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
 	})
 	row.Tooltip(p)
-	if row.Clicked() {
+	row.OnClick(func() {
 		if root && open != nil {
 			*open = !*open
+			components.Touch()
 		} else if !root {
 			a.goTo(p, true)
 		}
-	}
+	})
 
-	if open != nil {
-		item.Group(func() {
+	if open != nil && *open {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
 			if !a.treeLoaded[p] {
-				a.folderTreeNote(c, "正在读取文件夹…", true, 39)
+				a.folderTreeNote("正在读取文件夹…", true, 39+12*float32(depth+1))
 				a.ensureTree(p)
 				return
 			}
-			kids := a.treeKids[p]
-			if len(kids) == 0 {
-				return
-			}
-			for _, kid := range kids {
-				_ = a.folderTreeRow(c, tree, kid.Path, kid.Name, false, kid.HasChildren, kid.Archive)
+			for _, kid := range a.treeKids[p] {
+				a.folderTreeRow(kid.Path, kid.Name, false, kid.HasChildren, kid.Archive, depth+1)
 			}
 		})
 	}
@@ -752,22 +778,21 @@ func (a *App) folderTreeRow(c *ui.Context, tree ui.TreeParts, path, name string,
 
 // folderTreeNote is the quiet loading/empty row inside a tree, aligned under
 // the child folder icons rather than floating at the section edge.
-func (a *App) folderTreeNote(c *ui.Context, text string, loading bool, padStart float32) {
-	th := c.Theme()
-	row := ui.Row(c).FillWidth().MinWidth(0).Height(26).PaddingStart(padStart).PaddingEnd(8).
-		Gap(6).AlignItems(ui.Center)
+func (a *App) folderTreeNote(text string, loading bool, padStart float32) {
+	row := ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Height(26), s.PaddingStart(padStart), s.PaddingEnd(8), s.Gap(6), s.Align(s.Center))
 	row.Children(func() {
 		if loading {
-			components.Spinner(c, components.SpinnerRing).Size(12, 12).Label(text)
+			components.Spinner(components.SpinnerRing).Style(s.Width(12), s.Height(12)).Label(text)
 		} else {
-			components.Icon(c, lucide.Folder()).Size(13, 13).TextColor(th.TextMuted.Alpha(.62))
+			// TODO(mygo 1.0): .TextColor(s.Palette.TextMuted.Alpha(.62)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			components.Icon(lucide.Folder()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted.Alpha(.62)))
 		}
-		components.Text(c, text).FontSize(10.5).TextColor(th.TextMuted.Alpha(.88)).
+		components.Text(text).FontSize(10.5).TextColor(s.Palette.TextMuted.Alpha(.88)).
 			SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
 	})
 }
 
-func drawFolderTreeArrow(p *ui.Painter, r ui.Rect, open bool, color ui.Color) {
+func drawFolderTreeArrow(p *ui.Painter, r ui.Rect, open bool, color s.Color) {
 	var path ui.Path
 	if open {
 		path.MoveTo(r.X+r.W*.32, r.Y+r.H*.4).
@@ -781,76 +806,78 @@ func drawFolderTreeArrow(p *ui.Painter, r ui.Rect, open bool, color ui.Color) {
 	p.StrokePath(&path, 1.2, color)
 }
 
-func (a *App) tabStrip(c *ui.Context) {
-	th := c.Theme()
-	strip := ui.Row(c).Grow(1).MinWidth(0).Height(titleBarHeight).AlignItems(ui.Center)
+func (a *App) tabStrip() {
+	strip := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(titleBarHeight), s.Align(s.Center))
 	if a.sidebar {
 		// In the split layout the first tab card starts at the same inset as the
 		// content column, instead of floating away from the sidebar hairline.
-		strip.Padding(0, 0, 0, 16)
+		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+		strip.Style(s.Padding(0, 0, 0, 16))
 	}
 	strip.Children(func() {
-		ui.Box(c).Grow(1).MinWidth(0).Height(titleBarHeight).Children(func() {
-			ui.ScrollHorizontal(c).FillWidth().FillHeight().Scrollbars(false).DragWindow().
-				TrackScroll(&a.tabScroll).Children(func() {
-				ui.Row(c).Gap(4).Children(func() {
+		ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(titleBarHeight)).Children(func() {
+			ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(s.Fill)).Scrollbars(false).DragWindow().
+				TrackScroll(a.tabScroll).Children(func() {
+				ui.Row().Style(s.Gap(4)).Children(func() {
+					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for i, tab := range a.tabs {
 						tab := tab
 						i := i
 						active := i == a.active
-						box := ui.Row(c.Key(tab.ID)).Focusable().Height(34).Gap(7).Padding(0, 10).
-							PaddingEnd(6).Radius(9).AlignItems(ui.Center)
+						box := ui.Row().Key(tab.ID).Focusable().Style(s.Height(34), s.Gap(7), s.Padding(0, 10), s.PaddingEnd(6), s.Radius(9), s.Align(s.Center))
+						box.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.035))))
 						if active {
-							box.Background(th.SurfaceHover.Alpha(.55)).Border(1, th.Border.Alpha(.62))
-						} else if box.Hovered() {
-							box.Background(th.Text.Alpha(.035))
+							box.Style(
+								s.Background(s.Palette.SurfaceHover.Alpha(.55)),
+								s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.62)),
+							)
 						}
 						box.DrawOver(func(p *ui.Painter, r ui.Rect) {
 							if active {
-								p.Fill(ui.Rect{X: r.X + 10, Y: r.Y + r.H - 2, W: r.W - 20, H: 2}, th.Accent, 1)
+								p.Fill(ui.Rect{X: r.X + 10, Y: r.Y + r.H - 2, W: r.W - 20, H: 2}, s.Palette.Accent, 1)
 							}
 						})
 						box.Children(func() {
-							fgText := th.TextMuted
-							fgIcon := th.TextMuted.Alpha(.82)
+							fgText := s.Palette.TextMuted
+							fgIcon := s.Palette.TextMuted.Alpha(.82)
 							if active {
-								fgText = th.Text
-								fgIcon = th.Accent
-							} else if box.Hovered() {
-								fgText = th.Text
-								fgIcon = th.TextMuted
+								fgText = s.Palette.Text
+								fgIcon = s.Palette.Accent
 							}
-							components.Icon(c, lucide.FolderOpen()).Size(13, 13).TextColor(fgIcon)
-							components.Text(c, tab.Name).SingleLine().MaxWidth(168).FontSize(12).
+							// TODO(mygo 1.0): .TextColor(fgIcon) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+							components.Icon(lucide.FolderOpen()).Style(s.Width(13), s.Height(13), s.TextColor(fgIcon))
+							components.Text(tab.Name).SingleLine().MaxWidth(168).FontSize(12).
 								TextColor(fgText).FontWeight(func() int {
 								if active {
 									return 600
 								}
 								return 400
 							}())
-							close := a.tabCloseButton(c, tab.Name, active, box.Hovered())
-							if close.Clicked() {
+							close := a.tabCloseButton(tab.Name, active)
+							close.OnClick(func() {
 								a.later(func() { a.closeTab(i) })
-							}
+							})
 						})
-						if box.Clicked() {
+						box.OnClick(func() {
 							a.activateTab(i)
-						}
+						})
 						if a.scrollActiveTab && i == a.active {
-							box.ScrollIntoView()
+							box.ScrollIntoView(ui.ScrollIntoViewOptions{})
 						}
 					}
 				})
 			})
 			// A clipped tab should fade into the title bar instead of ending in a
 			// hard cut when the tab strip scrolls.
-			if a.tabScroll.X > 1 {
-				ui.Box(c).Absolute().Left(0).Top(0).Width(36).Height(titleBarHeight).
-					Gradient(th.Surface, ui.Transparent, 90).PassThrough()
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if a.tabScroll.X() > 1 {
+				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(36), s.Height(titleBarHeight), ui.GradientFill(ui.LinearGradient{From: s.Palette.
+					Surface, To: s.Transparent, Angle: 90})).PassThrough(true)
 			}
-			if a.tabScroll.MaxX-a.tabScroll.X > 1 {
-				ui.Box(c).Absolute().Right(0).Top(0).Width(36).Height(titleBarHeight).
-					Gradient(ui.Transparent, th.Surface, 90).PassThrough()
+			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
+			if a.tabScroll.MaxX()-a.tabScroll.X() > 1 {
+				ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Width(36), s.Height(titleBarHeight), ui.GradientFill(ui.LinearGradient{From: s.Transparent, To: s.Palette.
+					Surface, Angle: 90})).PassThrough(true)
 			}
 		})
 		if a.scrollActiveTab {
@@ -862,13 +889,14 @@ func (a *App) tabStrip(c *ui.Context) {
 		// The new-tab action stays next to the tab strip; both use the same
 		// plain 30×30 face, so the old raised capsule no longer dominates the
 		// title bar.
-		components.IconButton(c, lucide.Plus(), "新建标签页 (Ctrl+T)", components.IconButtonPlain).
-			Size(30, 30).Tooltip("新建标签页 (Ctrl+T)").
+		components.IconButton(lucide.Plus(), "新建标签页 (Ctrl+T)", components.IconButtonPlain).
+			Style(s.Width(30), s.Height(30)).Tooltip("新建标签页 (Ctrl+T)").
 			OnClick(func() { a.later(func() { a.newTab("") }) })
-		updateBtn := components.IconButton(c, lucide.CloudDownload(), "检查更新", components.IconButtonPlain).
-			Size(30, 30).Tooltip("从 GitHub Release 检查签名更新")
+		updateBtn := components.IconButton(lucide.CloudDownload(), "检查更新", components.IconButtonPlain).
+			Style(s.Width(30), s.Height(30)).Tooltip("从 GitHub Release 检查签名更新")
 		if a.updateAvailable != nil {
-			updateBtn.TextColor(th.Accent)
+			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+			updateBtn.Style(s.TextColor(s.Palette.Accent))
 		}
 		updateBtn.OnClick(a.checkForUpdates)
 	})
@@ -876,44 +904,40 @@ func (a *App) tabStrip(c *ui.Context) {
 
 // tabCloseButton is deliberately quieter than a normal button: a tab row with
 // five bordered close buttons reads as a row of tiny input fields.
-func (a *App) tabCloseButton(c *ui.Context, tabName string, active, tabHovered bool) ui.Element {
-	th := c.Theme()
-	b := ui.ButtonBase(c).Label("关闭标签页 "+tabName).Tooltip("关闭标签页").
-		Size(18, 18).Padding(0).Radius(5)
-	b.Draw(func(p *ui.Painter, r ui.Rect) {
-		switch {
-		case b.Pressed():
-			p.Fill(r, th.Text.Alpha(.13), 5)
-		case b.Hovered():
-			p.Fill(r, th.Text.Alpha(.07), 5)
-		}
-	})
+func (a *App) tabCloseButton(tabName string, active bool) ui.Element {
+	b := ui.ButtonBase().Label("关闭标签页 "+tabName).Tooltip("关闭标签页").
+		Style(
+			s.Width(18), s.Height(18), s.Padding(0), s.Radius(5),
+			s.Hover(s.Background(s.Palette.Text.Alpha(.07))),
+			s.Pressed(s.Background(s.Palette.Text.Alpha(.13))),
+		)
+	fg := s.Palette.TextMuted.Alpha(.52)
+	if active {
+		fg = s.Palette.TextMuted.Alpha(.8)
+	}
 	b.Children(func() {
-		fg := th.TextMuted.Alpha(.52)
-		if active || tabHovered {
-			fg = th.TextMuted.Alpha(.8)
-		}
-		if b.Hovered() {
-			fg = th.Text
-		}
-		components.Icon(c, lucide.X()).Size(11, 11).TextColor(fg)
+		components.Icon(lucide.X()).Style(
+			s.Width(11), s.Height(11), s.TextColor(fg),
+			s.Hover(s.TextColor(s.Palette.Text)),
+		)
 	})
 	return b
 }
 
-func (a *App) toolbar(c *ui.Context) {
-	th := c.Theme()
+func (a *App) toolbar() {
+	c := ui.Current()
 	tab := a.tab()
 	if tab == nil {
 		return
 	}
-	winW, _ := c.Size()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	winW := c.Size().Peek().Width
 	compact := winW < 1120
 	searchVisible := !compact || a.searchOpen || tab.Query != "" || a.focusSearch
 
 	buildSearch := func() {
 		if !searchVisible {
-			components.IconButton(c, lucide.Search(), "搜索 (Ctrl+F)", components.IconButtonPlain).
+			components.IconButton(lucide.Search(), "搜索 (Ctrl+F)", components.IconButtonPlain).
 				OnClick(func() {
 					a.searchOpen = true
 					a.focusSearch = true
@@ -925,7 +949,7 @@ func (a *App) toolbar(c *ui.Context) {
 		if compact {
 			width = 150
 		}
-		ui.Box(c.Key(fmt.Sprintf("search-%d", tab.ID))).Width(width).MinWidth(120).Children(func() {
+		ui.Box().Key(fmt.Sprintf("search-%d", tab.ID)).Style(s.Width(width), s.MinWidth(120)).Children(func() {
 			placeholder := "搜索此文件夹"
 			if isArchivePath(tab.Path) {
 				placeholder = "搜索此压缩包"
@@ -934,12 +958,13 @@ func (a *App) toolbar(c *ui.Context) {
 			} else if tab.recursive(a.settings.Recursive) {
 				placeholder = "搜索（含子文件夹）"
 			}
-			components.TextBox(c, &tab.Query, components.TextBoxOptions{
+			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+			components.TextBox(&tab.Query, components.TextBoxOptions{
 				LeadingIcon: lucide.Search(),
-			}).Placeholder(placeholder).Label("搜索").FillWidth().Bind(&a.searchHandle)
+			}).Placeholder(placeholder).Label("搜索").Style(s.Width(s.Fill)).Ref(&a.searchHandle)
 		})
 		if a.focusSearch {
-			a.searchHandle.SelectAll(c)
+			a.searchHandle.Focus()
 			a.focusSearch = false
 		}
 		if tab.Query != tab.AppliedQuery {
@@ -947,7 +972,7 @@ func (a *App) toolbar(c *ui.Context) {
 			a.refresh()
 		}
 		if tab.Query != "" {
-			components.IconButton(c, lucide.X(), "清除搜索", components.IconButtonCompact).
+			components.IconButton(lucide.X(), "清除搜索", components.IconButtonCompact).
 				OnClick(func() {
 					tab.Query = ""
 					tab.refilter()
@@ -957,7 +982,7 @@ func (a *App) toolbar(c *ui.Context) {
 					a.refresh()
 				})
 		} else if compact {
-			components.IconButton(c, lucide.X(), "收起搜索", components.IconButtonCompact).
+			components.IconButton(lucide.X(), "收起搜索", components.IconButtonCompact).
 				OnClick(func() {
 					a.searchOpen = false
 					a.refresh()
@@ -975,17 +1000,18 @@ func (a *App) toolbar(c *ui.Context) {
 		case "video":
 			index = 3
 		}
-		before := index
 		// 全部 is everything the folder holds; 视图 is the quiet gallery:
 		// pictures and videos, folders kept for navigation.
-		tabs := components.Tabs(c, &index, components.TabsSegmented, "全部", "视图", "图片", "视频")
+		values := []string{"all", "view", "image", "video"}
+		tabs := components.Tabs(&index, components.TabsSegmented, "全部", "视图", "图片", "视频")
 		// Segmented tabs align to the top of their track by default. The command
 		// row centers its controls, so opt the track into the row's center line.
-		tabs.List.AlignSelf(ui.Center)
+		tabs.List.Style(s.AlignSelf(s.Center))
 		tabs.List.Label("显示内容，文件夹始终保留")
-		if index != before {
-			values := []string{"all", "view", "image", "video"}
-			a.later(func() { a.setMediaFilter(tab, values[index]) })
+		// A click on a tab picks the filter in the same pass, so the grid behind
+		// it is refiltered before the next frame is drawn.
+		if tabs.Chosen >= 0 && tabs.Chosen < len(values) {
+			a.setMediaFilter(tab, values[tabs.Chosen])
 		}
 	}
 
@@ -1004,14 +1030,15 @@ func (a *App) toolbar(c *ui.Context) {
 		if compact {
 			sortWidth = 92
 		}
-		sortSel := components.Select(c.Key("sort"), &tab.Sort)
+		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+		sortSel := components.Select(&tab.Sort)
 		sortSel.Trigger.Width(sortWidth).Label("排序方式，再次选择同一项切换升序降序")
 		sortSel.Trigger.Children(func() {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(3).Children(func() {
-				components.Icon(c, sortDirectionIcon(tab.Desc)).Size(12, 12).
-					TextColor(th.TextMuted).Shrink(0)
-				components.Text(c, sortLabel(tab.Sort)).Grow(1).MinWidth(0).
-					SingleLine().FontSize(12).TextColor(th.Text)
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(3)).Children(func() {
+				components.Icon(sortDirectionIcon(tab.Desc)).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.
+					TextMuted), s.NoShrink(true))
+				components.Text(sortLabel(tab.Sort)).Grow(1).MinWidth(0).
+					SingleLine().FontSize(12).TextColor(s.Palette.Text)
 			})
 		})
 		// A click on the field already in use does not change the select's
@@ -1025,27 +1052,27 @@ func (a *App) toolbar(c *ui.Context) {
 				key := key
 				item := sortSel.Item(key)
 				item.Children(func() {
-					ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Children(func() {
-						components.Text(c, sortLabel(key)).Grow(1).SingleLine()
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+						components.Text(sortLabel(key)).Grow(1).SingleLine()
 						if key == tab.Sort {
 							// The direction belongs to the field in use, so it
 							// shows on that row only.
-							ui.Row(c).AlignItems(ui.Center).Gap(3).Children(func() {
-								components.Text(c, sortDirectionLabel(tab.Desc)).FontSize(10).
-									TextColor(th.TextMuted)
-								components.Icon(c, sortDirectionIcon(tab.Desc)).Size(11, 11).
-									TextColor(th.TextMuted)
+							ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
+								components.Text(sortDirectionLabel(tab.Desc)).FontSize(10).
+									TextColor(s.Palette.TextMuted)
+								components.Icon(sortDirectionIcon(tab.Desc)).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.
+									TextMuted))
 							})
 						}
 					})
 				})
-				if item.Clicked() {
+				item.OnClick(func() {
 					if key == beforeSort {
 						flip = true
 					} else {
 						switched = key
 					}
-				}
+				})
 			}
 		})
 		if flip {
@@ -1055,12 +1082,6 @@ func (a *App) toolbar(c *ui.Context) {
 		} else if switched != "" {
 			// The select wrote the new field; a field change starts ascending.
 			tab.Sort, tab.Desc = switched, false
-			a.persist()
-			a.loadTab(tab, true)
-		} else if sortSel.Trigger.Changed() {
-			// A row that does not report its own click still changed the
-			// field, as assistive technology choosing it does.
-			tab.Desc = false
 			a.persist()
 			a.loadTab(tab, true)
 		}
@@ -1073,22 +1094,25 @@ func (a *App) toolbar(c *ui.Context) {
 	// shared Menu component does not offer.
 
 	divider := func() {
-		ui.Box(c).Width(1).Height(20).Background(th.Border.Alpha(.55)).Margin(2, 6)
+		// TODO(mygo 1.0): .Background(s.Palette.Border.Alpha(.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(1), s.Height(20), s.Background(s.Palette.Border.Alpha(.55)), s.Margin(2, 6))
 	}
 
-	ui.Row(c).Height(toolbarHeight).FillWidth().Padding(0, 14).Gap(4).
-		AlignItems(ui.Center).Background(th.Background).
-		BorderWidth(0, 0, 1, 0).BorderColor(th.Border.Alpha(.5)).Children(func() {
-		components.IconButton(c, lucide.ArrowLeft(), "返回", components.IconButtonPlain).
+	// TODO(mygo 1.0): .BorderColor(s.Palette.Border.Alpha(.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(s.Height(toolbarHeight), s.Width(s.Fill), s.Padding(0, 14), s.Gap(4), s.Align(s.Center), s.Background(s.Palette.
+		Background), s.BorderColor(s.Palette.
+		Border.Alpha(.5)), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		components.IconButton(lucide.ArrowLeft(), "返回", components.IconButtonPlain).
 			Disabled(len(tab.History) == 0).OnClick(func() { a.goBack() })
-		components.IconButton(c, lucide.ArrowUp(), "上一级", components.IconButtonPlain).
+		components.IconButton(lucide.ArrowUp(), "上一级", components.IconButtonPlain).
 			OnClick(a.up)
 		divider()
 
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if crumbs, paths := breadcrumbItems(tab.Path, tab.Name); len(crumbs) > 0 && !compact {
 			chosen := -1
-			ui.Box(c).Grow(1).MinWidth(0).Clip().Children(func() {
-				b := components.Breadcrumbs(c, crumbs, &chosen)
+			ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
+				b := components.Breadcrumbs(crumbs, &chosen)
 				b.Label("当前位置：" + tab.Path)
 				if b.Changed() && chosen >= 0 && chosen < len(paths) {
 					path := paths[chosen]
@@ -1096,9 +1120,9 @@ func (a *App) toolbar(c *ui.Context) {
 				}
 			})
 		} else if compact && searchVisible {
-			ui.Spacer(c)
+			ui.Spacer()
 		} else {
-			components.Text(c, tab.Name).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…")
+			components.Text(tab.Name).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…")
 		}
 
 		// Star the folder being viewed. This keeps a place, unlike the
@@ -1110,9 +1134,10 @@ func (a *App) toolbar(c *ui.Context) {
 			if starred {
 				label = "取消收藏此路径"
 			}
-			button := components.IconButton(c, icon, label, components.IconButtonPlain)
+			button := components.IconButton(icon, label, components.IconButtonPlain)
 			if starred {
-				button.TextColor(th.Accent)
+				// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+				button.Style(s.TextColor(s.Palette.Accent))
 			}
 			button.OnClick(func() {
 				a.later(func() { a.toggleStarredPath(path) })
@@ -1126,14 +1151,14 @@ func (a *App) toolbar(c *ui.Context) {
 		// Refresh sits outside the overflow menu: it is the one action used
 		// repeatedly while browsing, and hiding it behind a menu made a folder
 		// refresh a two-step operation.
-		components.IconButton(c, lucide.RefreshCw(), "刷新 (F5)", components.IconButtonPlain).
+		components.IconButton(lucide.RefreshCw(), "刷新 (F5)", components.IconButtonPlain).
 			OnClick(func() {
 				t := tab
 				a.later(func() { a.loadTab(t, false) })
 			})
-		a.buildViewMenuButton(c)
+		a.buildViewMenuButton()
 		if !a.sidebar {
-			components.IconButton(c, lucide.Settings(), "设置", components.IconButtonPlain).
+			components.IconButton(lucide.Settings(), "设置", components.IconButtonPlain).
 				OnClick(a.openSettings)
 		}
 	})
@@ -1295,42 +1320,43 @@ func sortKey(label string) string {
 	return "name"
 }
 
-func (a *App) content(c *ui.Context) {
-	th := c.Theme()
+func (a *App) content() {
 	tab := a.tab()
 	if tab == nil {
-		emptyState(c, lucide.FolderOpen(), "没有打开的文件夹", "", func(c *ui.Context) {
-			components.Button(c, "选择文件夹", components.ButtonPrimary).OnClick(a.pickFolder)
+		emptyState(lucide.FolderOpen(), "没有打开的文件夹", "", func() {
+			components.Button("选择文件夹", components.ButtonPrimary).OnClick(a.pickFolder)
 		})
 		return
 	}
+	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch {
 	case tab.Loading:
-		loadingState(c)
+		loadingState()
 	case tab.Err != "":
-		ui.Column(c).Grow(1).Center().Gap(12).Children(func() {
-			components.Icon(c, lucide.ImageOff()).Size(30, 30).TextColor(th.TextMuted)
-			components.Text(c, tab.Err).TextColor(th.Text).MaxWidth(520).Center()
-			components.Button(c, "重试", components.ButtonSecondary).OnClick(func() { a.loadTab(tab, false) })
+		ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
+			components.Icon(lucide.ImageOff()).Style(s.Width(30), s.Height(30), s.TextColor(s.Palette.TextMuted))
+			components.Text(tab.Err).TextColor(s.Palette.Text).MaxWidth(520).Center()
+			components.Button("重试", components.ButtonSecondary).OnClick(func() { a.loadTab(tab, false) })
 		})
 	case len(tab.Items) == 0:
-		a.emptyBrowseState(c, tab)
+		a.emptyBrowseState(tab)
 	default:
-		a.gridView(c, tab)
+		a.gridView(tab)
 	}
 }
 
-func (a *App) emptyBrowseState(c *ui.Context, tab *Tab) {
+func (a *App) emptyBrowseState(tab *Tab) {
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if tab.Query != "" {
-		emptyState(c, lucide.SearchX(), "没有匹配的内容", "换个关键词，或清除当前筛选后再看。", func(c *ui.Context) {
-			ui.Row(c).Gap(8).Justify(ui.Center).Children(func() {
-				components.Button(c, "清除搜索", components.ButtonSecondary).OnClick(func() {
+		emptyState(lucide.SearchX(), "没有匹配的内容", "换个关键词，或清除当前筛选后再看。", func() {
+			ui.Row().Style(s.Gap(8), s.Justify(s.Center)).Children(func() {
+				components.Button("清除搜索", components.ButtonSecondary).OnClick(func() {
 					tab.Query = ""
 					tab.refilter()
 					a.refresh()
 				})
 				if tab.Filter != "all" {
-					components.Button(c, "显示全部", components.ButtonSecondary).OnClick(func() {
+					components.Button("显示全部", components.ButtonSecondary).OnClick(func() {
 						a.setMediaFilter(tab, "all")
 					})
 				}
@@ -1347,44 +1373,45 @@ func (a *App) emptyBrowseState(c *ui.Context, tab *Tab) {
 		case "view":
 			kind, icon = "媒体", lucide.Images()
 		}
-		emptyState(c, icon, "没有可显示的"+kind, "当前仅展示"+kind+"；文件夹仍会保留，方便继续导航。", func(c *ui.Context) {
-			components.Button(c, "显示全部", components.ButtonSecondary).OnClick(func() {
+		emptyState(icon, "没有可显示的"+kind, "当前仅展示"+kind+"；文件夹仍会保留，方便继续导航。", func() {
+			components.Button("显示全部", components.ButtonSecondary).OnClick(func() {
 				a.setMediaFilter(tab, "all")
 			})
 		})
 		return
 	}
-	emptyState(c, lucide.Images(), "此文件夹没有可显示的内容", "把图片、视频或文件夹拖进来，或选择其他文件夹。", func(c *ui.Context) {
-		ui.Row(c).Gap(8).Justify(ui.Center).Children(func() {
-			components.Button(c, "选择文件夹", components.ButtonSecondary).OnClick(a.pickFolder)
-			components.Button(c, "重新读取", components.ButtonSecondary).OnClick(func() {
+	emptyState(lucide.Images(), "此文件夹没有可显示的内容", "把图片、视频或文件夹拖进来，或选择其他文件夹。", func() {
+		ui.Row().Style(s.Gap(8), s.Justify(s.Center)).Children(func() {
+			components.Button("选择文件夹", components.ButtonSecondary).OnClick(a.pickFolder)
+			components.Button("重新读取", components.ButtonSecondary).OnClick(func() {
 				a.loadTab(tab, false)
 			})
 		})
 	})
 }
 
-func loadingState(c *ui.Context) {
-	th := c.Theme()
-	ui.Column(c).Grow(1).Center().Gap(12).Children(func() {
-		components.Spinner(c, components.SpinnerRing).Size(30, 30).Label("正在读取")
-		components.Text(c, "正在读取…").FontSize(13).TextColor(th.TextMuted)
+func loadingState() {
+	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
+		components.Spinner(components.SpinnerRing).Style(s.Width(30), s.Height(30)).Label("正在读取")
+		components.Text("正在读取…").FontSize(13).TextColor(s.Palette.TextMuted)
 	})
 }
 
-func emptyState(c *ui.Context, icon *ui.SVG, title, detail string, action func(*ui.Context)) {
-	th := c.Theme()
-	ui.Column(c).Grow(1).Center().Gap(12).Children(func() {
-		ui.Box(c).Size(64, 64).Radius(18).Background(th.Accent.Alpha(.08)).
-			BorderWidth(1).BorderColor(th.Accent.Alpha(.14)).Center().Children(func() {
-			components.Icon(c, icon).Size(28, 28).TextColor(th.Accent.Alpha(.88))
+func emptyState(icon *ui.SVG, title, detail string, action func()) {
+	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
+		// TODO(mygo 1.0): .Background(s.Palette.Accent.Alpha(.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .BorderColor(s.Palette.Accent.Alpha(.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(64), s.Height(64), s.Radius(18), s.Background(s.Palette.Accent.Alpha(.08)), s.BorderWidth(1), s.BorderColor(s.Palette.
+			Accent.Alpha(.14)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			// TODO(mygo 1.0): .TextColor(s.Palette.Accent.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+			components.Icon(icon).Style(s.Width(28), s.Height(28), s.TextColor(s.Palette.Accent.Alpha(.88)))
 		})
-		components.Text(c, title).FontSize(14).FontWeight(600).TextColor(th.Text).Center()
+		components.Text(title).FontSize(14).FontWeight(600).TextColor(s.Palette.Text).Center()
 		if detail != "" {
-			components.Text(c, detail).FontSize(11.5).TextColor(th.TextMuted).MaxWidth(460).Center()
+			components.Text(detail).FontSize(11.5).TextColor(s.Palette.TextMuted).MaxWidth(460).Center()
 		}
 		if action != nil {
-			action(c)
+			action()
 		}
 	})
 }
@@ -1392,8 +1419,8 @@ func emptyState(c *ui.Context, icon *ui.SVG, title, detail string, action func(*
 // selectionBar is the floating action bar for a multi-select run. It appears
 // only in multi-select mode: a single click selects one tile for the keyboard
 // and the context menu, and a bar following every click was noise.
-func (a *App) selectionBar(c *ui.Context) {
-	th := c.Theme()
+func (a *App) selectionBar() {
+	c := ui.Current()
 	tab := a.tab()
 	if tab == nil || !tab.MultiSelect || len(tab.Selected) == 0 {
 		return
@@ -1402,7 +1429,8 @@ func (a *App) selectionBar(c *ui.Context) {
 		a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open {
 		return
 	}
-	winW, _ := c.Size()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	winW := c.Size().Peek().Width
 	left := a.sidebarLayoutWidth(winW)
 	width := winW - left
 	one := tab.selectedOne()
@@ -1434,24 +1462,26 @@ func (a *App) selectionBar(c *ui.Context) {
 		)
 	}
 	items = append(items, components.FloatingButtonGroupItem{ID: "clear", Label: "取消选择", Icon: lucide.X, Shortcut: "Esc"})
-	ui.Overlay(c, func() {
-		ui.Row(c).Absolute().Left(left).Width(width).Bottom(bottomBarHeight + 12).Height(52).
-			Justify(ui.Center).AlignItems(ui.Center).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): .Left(left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Row().Style(s.Position(s.Absolute), s.Left(left), s.Width(width), s.Bottom(bottomBarHeight+12), s.Height(52), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				// The count alone says how many, not what: a run of videos and a
 				// run of folders read the same. One short breakdown answers the
 				// question the actions beside it are about to act on.
-				ui.Box(c).Padding(9, 4).Radius(pillRadius).Background(th.Surface).
-					BorderWidth(1).BorderColor(th.Border.Alpha(.8)).Children(func() {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						components.Text(c, fmt.Sprintf("已选 %d 项", n)).FontSize(11).FontWeight(600).
-							TextColor(th.Text)
+				// TODO(mygo 1.0): .BorderColor(s.Palette.Border.Alpha(.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				ui.Box().Style(s.Padding(9, 4), s.Radius(pillRadius), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
+					Border.Alpha(.8))).Children(func() {
+					ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+						components.Text(fmt.Sprintf("已选 %d 项", n)).FontSize(11).FontWeight(600).
+							TextColor(s.Palette.Text)
 						if detail := selectionBreakdown(tab); detail != "" {
-							components.Text(c, detail).FontSize(10).TextColor(th.TextMuted).SingleLine()
+							components.Text(detail).FontSize(10).TextColor(s.Palette.TextMuted).SingleLine()
 						}
 					})
 				})
-				group := components.FloatingButtonGroup(c, "选中项操作", components.FloatingButtonGroupRaised, ui.Horizontal, items)
+				group := components.FloatingButtonGroup("选中项操作", components.FloatingButtonGroupRaised, ui.Horizontal, items)
 				switch group.Clicked() {
 				case "open":
 					if one != nil {
@@ -1489,58 +1519,59 @@ func (a *App) selectionAllFavorited(tab *Tab) bool {
 	return media > 0
 }
 
-func (a *App) statusBar(c *ui.Context) {
+func (a *App) statusBar() {
+	c := ui.Current()
 	th := c.Theme()
 	tab := a.tab()
 	if tab == nil {
 		return
 	}
-	ui.Row(c).Height(bottomBarHeight).Padding(0, 14).Gap(10).AlignItems(ui.Center).Background(th.Surface).
+	ui.Row().Style(s.Height(bottomBarHeight), s.Padding(0, 14), s.Gap(10), s.Align(s.Center), s.Background(s.Palette.Surface)).
 		Children(func() {
 			count := fmt.Sprintf("%d 项", len(tab.Items))
 			filtered := tab.Query != "" || (tab.Filter != "" && tab.Filter != "all")
 			if filtered && len(tab.Items) != len(tab.All) {
 				count = fmt.Sprintf("%d / %d 项", len(tab.Items), len(tab.All))
 			}
-			components.Text(c, count).FontSize(11).TextColor(th.TextMuted).AlignSelf(ui.Center)
+			components.Text(count).FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
 			counts := fmt.Sprintf("%d 图片 · %d 视频", countKind(tab.Items, "image"), countKind(tab.Items, "video"))
 			if n := countKind(tab.Items, "folder"); n > 0 {
 				counts += fmt.Sprintf(" · %d 文件夹", n)
 			}
-			components.Text(c, counts).FontSize(11).TextColor(th.TextMuted).AlignSelf(ui.Center)
+			components.Text(counts).FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
 			if tab.Result.Truncated {
-				components.Text(c, "已截断").FontSize(11).TextColor(th.TextMuted).AlignSelf(ui.Center)
+				components.Text("已截断").FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
 			}
-			ui.Spacer(c)
-			a.taskChip(c, th)
+			ui.Spacer()
+			a.taskChip(th)
 			if tab.recursive(a.settings.Recursive) {
 				// The badge follows the tab's own answer, not just the global
 				// setting: inside an archive the override is what is on.
-				components.Badge(c, "递归", components.BadgeOptions{Tone: components.BadgeWarning}).
-					AlignSelf(ui.Center)
+				components.Badge("递归", components.BadgeOptions{Tone: components.BadgeWarning}).
+					Style(s.AlignSelf(s.Center))
 			}
 			if a.settings.ShowHidden {
-				components.Badge(c, "隐藏", components.BadgeOptions{Tone: components.BadgeNeutral}).
-					AlignSelf(ui.Center)
+				components.Badge("隐藏", components.BadgeOptions{Tone: components.BadgeNeutral}).
+					Style(s.AlignSelf(s.Center))
 			}
 			if t := a.tab(); t != nil && isFavoritesPath(t.Path) {
 				// The favorites folder is read-only for a different reason than
 				// a share, and the badge should say which.
-				components.Badge(c, "虚拟目录", components.BadgeOptions{Tone: components.BadgeNeutral}).
-					AlignSelf(ui.Center)
+				components.Badge("虚拟目录", components.BadgeOptions{Tone: components.BadgeNeutral}).
+					Style(s.AlignSelf(s.Center))
 			} else if t := a.tab(); t != nil && isArchivePath(t.Path) {
-				components.Badge(c, "压缩包 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
-					AlignSelf(ui.Center)
+				components.Badge("压缩包 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
+					Style(s.AlignSelf(s.Center))
 			} else if a.tabReadOnly() {
-				components.Badge(c, "网络 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
-					AlignSelf(ui.Center)
+				components.Badge("网络 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
+					Style(s.AlignSelf(s.Center))
 			}
 			if notice := a.statusNoticeText(); notice != "" {
-				components.Text(c, notice).FontSize(10.5).TextColor(th.Danger).
-					AlignSelf(ui.Center).SingleLine().Ellipsis("…")
+				components.Text(notice).FontSize(10.5).TextColor(s.Palette.Danger).
+					AlignSelf(s.Center).SingleLine().Ellipsis("…")
 			}
-			components.Text(c, "F1 快捷键").FontSize(10).TextColor(th.TextMuted.Alpha(.88)).
-				AlignSelf(ui.Center)
+			components.Text("F1 快捷键").FontSize(10).TextColor(s.Palette.TextMuted.Alpha(.88)).
+				AlignSelf(s.Center)
 		})
 }
 
@@ -1604,25 +1635,25 @@ func sortDirectionIcon(desc bool) *ui.SVG {
 
 // sidebarStarredPathRow is one starred folder in the 收藏 section. Its tooltip
 // carries the full path, because the label is only the last segment.
-func (a *App) sidebarStarredPathRow(c *ui.Context, f Favorite) {
-	th := c.Theme()
+func (a *App) sidebarStarredPathRow(f Favorite) {
 	active := false
 	if t := a.tab(); t != nil {
 		active = strings.EqualFold(cleanDisplayPath(f.Path), cleanDisplayPath(t.Path))
 	}
-	row := components.SidebarItemWithLeading(c, favoriteLabel(f), active, func(c *ui.Context, size float32) {
-		color := th.TextMuted.Alpha(.9)
+	row := components.SidebarItemWithLeading(favoriteLabel(f), active, func(size float32) {
+		color := s.Palette.TextMuted.Alpha(.9)
 		if active {
-			color = th.Accent
+			color = s.Palette.Accent
 		}
-		components.Icon(c, lucide.FolderBookmark()).Size(size, size).TextColor(color)
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		components.Icon(lucide.FolderBookmark()).Style(s.Width(size), s.Height(size), s.TextColor(color))
 	})
 	row.Key("starred-" + favoriteKey(f.Path))
 	row.Tooltip(f.Path)
-	if row.Clicked() {
+	row.OnClick(func() {
 		a.goTo(f.Path, true)
-	}
-	components.ContextMenu(c, row, func(m *components.Menu) {
+	})
+	components.ContextMenu(row.Element, func(m *components.Menu) {
 		if m.Item("打开").Chosen() {
 			a.later(func() { a.goTo(f.Path, true) })
 		}

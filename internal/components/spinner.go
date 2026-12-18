@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -24,20 +25,23 @@ const (
 // circular and centered in non-square layouts. Reduced Motion freezes activity.
 // Spokes use the theme's muted text color unless overridden with TextColor.
 // Unknown variants use SpinnerRing.
-func Spinner(c *ui.Context, variant SpinnerVariant) ui.Element {
+func Spinner(variant SpinnerVariant) Control {
+	c := ui.Current()
 	if variant != SpinnerSpokes {
-		return ProgressRing(c, -1).Shrink(0)
+		return ProgressRing(-1).Style(s.NoShrink(true))
 	}
 	t := c.Theme()
-	// MyGo's icon primitive resolves TextColor and owns rendering; its animation
-	// primitive keeps the twelve-step turn within the window's normal lifecycle.
-	e := Icon(c, spinnerSpokesIcon).Size(t.Space(8), t.Space(8)).Shrink(0).
-		TextColor(t.TextMuted).Role(ui.RoleProgress).Range(0, 1, -1)
+	e := ui.Icon(spinnerSpokesIcon).Style(
+		s.Width(t.Space(8)), s.Height(t.Space(8)), s.NoShrink(true),
+		s.TextColor(s.Palette.TextMuted),
+	).Role(ui.RoleProgress).Range(0, 1, -1)
 	if !c.Preferences().ReduceMotion {
-		phase := e.Loop("onevra.spinner", 900*time.Millisecond, ui.Linear)
-		e.Rotate(float32(int(phase*12)) * 30)
+		// One animated value made once; the style follows it, so the icon
+		// turns a twelfth per step without a repaint callback.
+		turn := ui.Loop(900*time.Millisecond, ui.Linear)
+		e.Style(s.Rotate(func() float32 { return float32(int(turn.Get()*12)) * 30 }))
 	}
-	return e
+	return C(e)
 }
 
 // Spoke geometry and fading follow MyGo's indicator (MIT; see LICENSE.mygo).

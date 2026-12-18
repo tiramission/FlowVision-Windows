@@ -19,6 +19,7 @@ import (
 	mvideo "github.com/egoist/mygo/ui/video"
 )
 
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // Tab is one folder open in the window. The grid, the search field and the
 // scroll position all belong to a tab, so switching tabs restores them.
 type Tab struct {
@@ -41,7 +42,7 @@ type Tab struct {
 	// field writes Query as the user types; comparing the two catches an edit
 	// even when a widget's Changed flag has already been consumed.
 	AppliedQuery string
-	Scroll       ui.ScrollState
+	Scroll       *ui.ScrollState
 	History      []string
 	Loading      bool
 	Loaded       bool
@@ -69,6 +70,7 @@ func newTab(id int, path string) *Tab {
 		Sort:     "name",
 		Filter:   "all",
 		Selected: map[string]bool{},
+		Scroll:   ui.NewScrollState(),
 	}
 }
 
@@ -243,14 +245,19 @@ type Viewer struct {
 	PeekButton                   int
 }
 
+// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
+// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // App holds the state the native view builds from. It is only changed on the
 // main thread, or through Window.Update from a goroutine.
 type App struct {
-	win      *mygo.Window
-	settings Settings
-	tabs     []*Tab
-	active   int
-	nextID   int
+	win *mygo.Window
+	// renderTick drives the view's remaking: the whole tree is made inside
+	// one ui.Dynamic following it, so a field change plus refresh() shows.
+	renderTick *ui.Signal[int]
+	settings   Settings
+	tabs       []*Tab
+	active     int
+	nextID     int
 
 	sidebar      bool
 	sidebarWidth int
@@ -278,7 +285,7 @@ type App struct {
 	cacheInfo             CacheInfo
 	focusSearch           bool
 	searchOpen            bool
-	searchHandle          ui.Handle
+	searchHandle          ui.Element
 	scrollActiveTab       bool
 	// centeredFolderTree is the folder the sidebar's 文件夹 section last
 	// centred. The section compares it with the current folder and centres when
@@ -289,8 +296,8 @@ type App struct {
 	// sidebarScroll keeps the sidebar's place, and lets the 文件夹 section be
 	// scrolled to the current folder: a container that tracks its scroll keeps
 	// it across rebuilds, which ScrollIntoView needs to stick.
-	sidebarScroll ui.ScrollState
-	tabScroll     ui.ScrollState
+	sidebarScroll *ui.ScrollState
+	tabScroll     *ui.ScrollState
 	places        []Place
 	drives        []Place
 
@@ -400,7 +407,7 @@ type App struct {
 	// 折叠菜单（工具栏「更多操作」）的状态。
 	viewMenu        viewMenu
 	gridMenuTabID   int
-	gridFocusHandle ui.Handle
+	gridFocusHandle ui.Element
 	// The selection submenu is its own overlay so it can sit above the grid
 	// menu and return to it on Escape.
 	selectMenuOpen       bool
@@ -427,7 +434,16 @@ type App struct {
 
 	// lastGridScrollY and lastGridActivity decide how wide the background fill
 	// may be: scrolling narrows it so the cards being looked at keep a worker.
-	lastGridScrollY  float32
+	lastGridScrollY float32
+	// gridHover is the tile under the pointer, kept from the pointer callback
+	// so the next build draws it lit.
+	gridHover int
+	// gridDragOver says a file drag rests over the grid, for the drop tint.
+	gridDragOver bool
+	// buildingView marks a view pass in progress, so a refresh asked for
+	// during it runs once afterwards instead of looping.
+	buildingView     bool
+	refreshPending   bool
 	lastGridActivity time.Time
 	// Background fill of the active folder. It is bound to (tab, Gen), so a
 	// tab switch or a new listing drops whatever is still queued.
@@ -553,7 +569,7 @@ func (a *App) restoreTabs() {
 		t.Desc = st.Desc
 		t.Filter = validMediaFilter(st.Filter)
 		if st.Scroll > 0 {
-			t.Scroll.Y = float32(st.Scroll)
+			t.Scroll.ScrollTo(0, float32(st.Scroll))
 		}
 		a.tabs = append(a.tabs, t)
 		if len(a.tabs) > 12 {
@@ -572,6 +588,12 @@ func (a *App) restoreTabs() {
 
 func (a *App) attach(win *mygo.Window) {
 	a.win = win
+	if a.sidebarScroll == nil {
+		a.sidebarScroll = ui.NewScrollState()
+	}
+	if a.tabScroll == nil {
+		a.tabScroll = ui.NewScrollState()
+	}
 	a.loadTab(a.tabs[a.active], false)
 }
 
@@ -582,10 +604,31 @@ func (a *App) tab() *Tab {
 	return a.tabs[a.active]
 }
 
+// refresh asks for a new frame. The view is made inside one ui.Dynamic bound
+// to renderTick, so bumping the tick remakes the whole tree: the app keeps
+// its immediate-mode habit of changing a field and asking for a render, and
+// MyGo remakes only what the tick holds.
 func (a *App) refresh() {
-	if a.win != nil {
-		a.win.Invalidate()
+
+	if a.renderTick == nil {
+		if a.win != nil {
+			a.win.Invalidate()
+		}
+		return
 	}
+	// A view that asks for a frame while it is being made would wake its own
+	// effect forever: the request is remembered and applied after the pass.
+	if a.buildingView {
+		a.refreshPending = true
+		return
+	}
+	if a.win != nil {
+		// A signal lives on the window's thread: a refresh from a goroutine
+		// posts the write there, as the frame's other state changes do.
+		a.win.Update(func() { a.renderTick.Update(func(v int) int { return v + 1 }) })
+		return
+	}
+	a.renderTick.Update(func(v int) int { return v + 1 })
 }
 
 // later runs a command after the current build pass, so a menu or a row can
@@ -689,8 +732,8 @@ func (a *App) loadTab(t *Tab, keepScroll bool) {
 			if !keepScroll {
 				// A new folder starts at the top, unless a restored tab had a
 				// saved offset for this path.
-				if t.Scroll.Y < 0 {
-					t.Scroll.Y = 0
+				if t.Scroll.Y() < 0 {
+					t.Scroll.ScrollTo(0, 0)
 				}
 			}
 			if a.win != nil {
@@ -828,7 +871,7 @@ func (a *App) goTo(path string, pushHistory bool) {
 	// override and follows the setting. Moving between two archives re-arms
 	// the default rather than carrying the user's last flip over.
 	t.RecursiveOverride = nil
-	t.Scroll.Y = 0
+	t.Scroll.ScrollTo(0, 0)
 	a.loadTab(t, false)
 }
 
@@ -845,7 +888,7 @@ func (a *App) goBack() {
 	t.Anchor = ""
 	t.MultiSelect = false
 	t.pendingSelect = ""
-	t.Scroll.Y = 0
+	t.Scroll.ScrollTo(0, 0)
 	a.loadTab(t, false)
 }
 
@@ -1403,7 +1446,8 @@ func (a *App) applyTheme() {
 // accessibility preferences while honoring the app's light/dark choice.
 // The gallery palette keeps chrome warm and quiet around photographs; the
 // viewer swaps to its own neutral darkroom palette.
-func (a *App) uiTheme(c *ui.Context) *ui.Theme {
+func (a *App) uiTheme() *ui.Theme {
+	c := ui.Current()
 	if !a.themeDetected {
 		a.systemDark = c.Theme().Dark
 		a.themeDetected = true
@@ -1416,7 +1460,7 @@ func (a *App) uiTheme(c *ui.Context) *ui.Theme {
 		dark = false
 	}
 	t := galleryPalette(dark)
-	applyThemePreferences(t, c)
+	applyThemePreferences(t)
 	return t
 }
 
@@ -2424,7 +2468,8 @@ func (a *App) viewerActualSize() {
 	}
 	a.clearViewerPendingActualSize()
 	bw, bh := a.viewer.Bitmap.Size()
-	w, h := a.viewerCanvasSize(nil)
+	// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	w, h := a.viewerCanvasSize()
 	fit := viewerFitScale(bw, bh, a.viewer.Angle, w, h)
 	if fit <= 0 {
 		return
@@ -2445,7 +2490,8 @@ func (a *App) viewerActualSizeAt(x, y, w, h float32) {
 		return
 	}
 	if w <= 0 || h <= 0 {
-		w, h = a.viewerCanvasSize(nil)
+		// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		w, h = a.viewerCanvasSize()
 	}
 	if x < 0 || y < 0 {
 		x, y = w/2, h/2
@@ -2540,7 +2586,8 @@ func (a *App) viewerFitForDisplay() float32 {
 		return 0
 	}
 	bw, bh := a.viewer.Bitmap.Size()
-	w, h := a.viewerCanvasSize(nil)
+	// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	w, h := a.viewerCanvasSize()
 	return viewerFitScale(bw, bh, a.viewer.Angle, w, h)
 }
 
@@ -2549,7 +2596,8 @@ func (a *App) viewerZoomAt(delta, x, y, w, h float32) {
 		return
 	}
 	if w <= 0 || h <= 0 {
-		w, h = a.viewerCanvasSize(nil)
+		// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		w, h = a.viewerCanvasSize()
 	}
 	if !a.viewerPointInImage(x, y, w, h) {
 		return
@@ -2576,7 +2624,8 @@ func (a *App) viewerRotate(delta float32) {
 	}
 	a.clearViewerPendingActualSize()
 	a.viewer.Angle += delta
-	w, h := a.viewerCanvasSize(nil)
+	// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	w, h := a.viewerCanvasSize()
 	a.clampViewerPan(w, h)
 	a.refresh()
 }
@@ -2590,7 +2639,7 @@ func (a *App) persist() {
 		if t.Path == "" {
 			continue
 		}
-		tabs = append(tabs, TabState{Path: t.Path, Sort: t.Sort, Desc: t.Desc, Filter: validMediaFilter(t.Filter), Scroll: float64(t.Scroll.Y)})
+		tabs = append(tabs, TabState{Path: t.Path, Sort: t.Sort, Desc: t.Desc, Filter: validMediaFilter(t.Filter), Scroll: float64(t.Scroll.Y())})
 	}
 	a.settings.Tabs = tabs
 	a.settings.ActiveTab = a.active
@@ -2826,8 +2875,8 @@ func (a *App) noteGridActivity(t *Tab) {
 	if t == nil {
 		return
 	}
-	if t.Scroll.Y != a.lastGridScrollY {
-		a.lastGridScrollY = t.Scroll.Y
+	if t.Scroll.Y() != a.lastGridScrollY {
+		a.lastGridScrollY = t.Scroll.Y()
 		a.lastGridActivity = time.Now()
 	}
 }

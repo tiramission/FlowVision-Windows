@@ -3,6 +3,7 @@ package main
 import (
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,18 +18,14 @@ type viewMenu struct {
 }
 
 // buildViewMenuButton places the「更多操作」button and arms the menu it opens.
-func (a *App) buildViewMenuButton(c *ui.Context) {
-	more := components.IconButton(c, lucide.Ellipsis(), "更多操作", components.IconButtonPlain)
+func (a *App) buildViewMenuButton() {
+	more := components.IconButton(lucide.Ellipsis(), "更多操作", components.IconButtonPlain)
 	more.Role(ui.RoleMenuButton)
 	more.OnClick(func() {
 		// Anchor at the pointer, falling back to just below the button: the
 		// popover flips at its anchor to stay on screen either way.
-		x, y, ok := more.PointerPosition()
-		if !ok {
-			x, y = 0, 8
-		}
 		b := more.Bounds()
-		a.openViewMenu(b.X+x, b.Y+y)
+		a.openViewMenu(b.X+b.W/2, b.Y+b.H)
 	})
 }
 
@@ -44,7 +41,8 @@ func (a *App) openViewMenu(x, y float32) {
 // viewMenuOverlay draws the menu in the window-level overlay, the same
 // placement machinery the grid menu uses: a 1×1 anchor at the button and a
 // popover that may overhang the scroll clip.
-func (a *App) viewMenuOverlay(c *ui.Context) {
+func (a *App) viewMenuOverlay() {
+	c := ui.Current()
 	if !a.viewMenu.open {
 		return
 	}
@@ -58,16 +56,23 @@ func (a *App) viewMenuOverlay(c *ui.Context) {
 		a.viewMenu.open = false
 		return
 	}
-	ui.Overlay(c, func() {
-		windowW, windowH := c.Size()
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+		sz := c.Size().Peek()
+		windowW, windowH := sz.Width, sz.Height
 		x := min(max(a.viewMenu.x, 8), windowW-8)
 		y := min(max(a.viewMenu.y, titleBarHeight+toolbarHeight+4), windowH-bottomBarHeight-8)
-		anchor := ui.Box(c).Key("view-menu-anchor").
-			Absolute().Left(x).Top(y).Size(1, 1).PassThrough()
-		open := &a.viewMenu.open
-		components.Popover(c, anchor, open, func(panel ui.Element) {
-			panel.Role(ui.RoleMenu).Focusable().MinWidth(220).MaxWidth(360).Padding(4).Gap(1)
-			a.buildViewMenu(c, panel)
+		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		anchor := ui.Box().Key("view-menu-anchor").
+			Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(1), s.Height(1)).PassThrough(true)
+		components.Popover(anchor, &a.viewMenu.open, func(panel ui.Element) {
+			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
+			panel.Style(s.MinWidth(220), s.MaxWidth(360), s.Padding(4), s.Gap(1)).Role(ui.RoleMenu).Focusable()
+			a.buildViewMenu(panel)
 		})
 	})
 }
@@ -112,11 +117,11 @@ func (a *App) viewMenuEntries() []gridMenuEntry {
 }
 
 // buildViewMenu renders the folded menu's rows through the shared painter.
-func (a *App) buildViewMenu(c *ui.Context, panel ui.Element) {
-	a.renderMenuRows(c, panel, a.viewMenuEntries(), func() {
+func (a *App) buildViewMenu(panel ui.Element) {
+	a.renderMenuRows(panel, a.viewMenuEntries(), func() {
 		a.viewMenu.open = false
 	})
 	// The folded menu opens from a pointer click, so the panel takes focus
 	// and the arrow keys walk from there.
-	a.menuFocusKeyboard(c, panel, false, true, func(_, _ bool) {}, func() { a.viewMenu.open = false })
+	a.menuFocusKeyboard(panel, false, true, func(_, _ bool) {}, func() { a.viewMenu.open = false })
 }

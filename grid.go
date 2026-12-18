@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"flowvision/internal/lucide"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -184,9 +185,12 @@ func (g gridLayout) nearestFrom(i int, dx, dy float32) int {
 	return best
 }
 
-func (a *App) gridView(c *ui.Context, tab *Tab) {
+func (a *App) gridView(tab *Tab) {
+	c := ui.Current()
 	th := c.Theme()
-	windowW, windowH := c.Size()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	sz := c.Size().Peek()
+	windowW, windowH := sz.Width, sz.Height
 	width := windowW
 	if a.sidebar {
 		width -= a.sidebarLayoutWidth(windowW)
@@ -199,7 +203,7 @@ func (a *App) gridView(c *ui.Context, tab *Tab) {
 	// the user is moving; it has to run before the frame that uses it.
 	a.noteGridActivity(tab)
 	layout := buildWaterfall(tab.Items, width, a.settings.ThumbSize, a.settings.GridGap, a.settings.ShowCardNames)
-	viewTop := tab.Scroll.Y
+	viewTop := tab.Scroll.Y()
 	viewBottom := viewTop + windowH
 	viewCenter := viewTop + windowH/2
 	a.thumbFrame++
@@ -216,7 +220,7 @@ func (a *App) gridView(c *ui.Context, tab *Tab) {
 	a.endThumbFrame(frame)
 	a.pumpThumbPrefetch(tab)
 
-	scroll := ui.Scroll(c).Key("media-grid-scroll").Fill().TrackScroll(&tab.Scroll).Padding(16).Gap(0)
+	scroll := ui.ScrollView().Key("media-grid-scroll").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(0)).TrackScroll(tab.Scroll)
 	scroll.Children(func() {
 		// Keep the hit-test box at least as tall as the viewport so a
 		// secondary click below the last row still reaches the grid's
@@ -225,47 +229,62 @@ func (a *App) gridView(c *ui.Context, tab *Tab) {
 		if minH := windowH - titleBarHeight - toolbarHeight - bottomBarHeight - 32; contentH < minH {
 			contentH = minH
 		}
-		box := ui.Box(c).Key("media-grid").Height(contentH).Focusable().Role(ui.RoleList).
+		// TODO(mygo 1.0): .Height(contentH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		box := ui.Box().Key("media-grid").Style(s.Height(contentH)).Focusable().Role(ui.RoleList).
 			Label(fmt.Sprintf("%s，%d 项", tab.Name, len(tab.Items)))
-		box.Bind(&a.gridFocusHandle)
+		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+		box.Ref(&a.gridFocusHandle)
 		if a.gridMenuRefocus {
 			a.gridMenuRefocus = false
+			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 			box.Focus()
 		}
-		if box.FileDragOver() {
-			box.Border(2, th.Accent)
-		}
-		if files := box.DroppedFiles(); len(files) > 0 {
-			first := files[0]
-			a.later(func() { a.openPathArgument(first) })
-		}
+		box.OnFileDragOver(func(over bool) {
+			a.gridDragOver = over
+			a.refresh()
+		})
+		box.OnFileDrop(func(files []string) {
+			if len(files) > 0 {
+				first := files[0]
+				a.later(func() { a.openPathArgument(first) })
+			}
+		})
 
 		// The pointer is read while the view builds, not in the Draw callback:
 		// read there it only repaints the last frame's elements, so the hover
 		// mark and the name pill appeared only when something else asked for a
 		// frame, as scrolling did. Built here, the pointer coming over a tile
 		// rebuilds the view and the tile lights up at once.
-		hover := -1
-		if x, y, over := box.PointerPosition(); over {
-			if idx, ok := layout.hit(x, y); ok {
-				hover = idx
+		hover := a.gridHover
+		box.OnPointerMove(func(x, y float32) {
+			idx := -1
+			if i, ok := layout.hit(x, y); ok {
+				idx = i
 			}
-		}
+			if idx != a.gridHover {
+				a.gridHover = idx
+				a.refresh()
+			}
+		})
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
 			a.drawGrid(p, r, layout, th, hover)
-			if box.FileDragOver() {
-				p.Fill(r, th.Selection, 10)
+			if a.gridDragOver {
+				p.Fill(r, s.Palette.Selection, 10)
 			}
 		})
 
 		// The pointer is in the content box's coordinates, which include the
 		// scroll offset, so hit testing needs no adjustment.
-		if box.Clicked() {
+		// TODO(mygo 1.0): this handler changes a.gridMenuOpen, tab.MultiSelect, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+		box.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind != ui.PointerRelease || ev.Button != 0 {
+				return
+			}
 			a.gridMenuOpen = false
-			x, y, _ := box.PointerPosition()
+			x, y := ev.X, ev.Y
 			if idx, ok := layout.hit(x, y); ok {
 				it := layout.Cells[idx].It
-				mods := box.ClickModifiers()
+				mods := ev.Mods
 				switch {
 				case mods&ui.Shift != 0 && tab.Anchor != "":
 					// Shift extends from the anchor, and doing so is itself a
@@ -286,20 +305,20 @@ func (a *App) gridView(c *ui.Context, tab *Tab) {
 					a.selectOnly(it.ID)
 				}
 			}
-		}
-		if box.DoubleClicked() {
-			x, y, _ := box.PointerPosition()
-			if idx, ok := layout.hit(x, y); ok {
-				it := layout.Cells[idx].It
-				a.later(func() { a.activateItem(it) })
+		})
+		box.OnPointer(func(ev ui.PointerEvent) {
+			switch {
+			case ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2:
+				if idx, ok := layout.hit(ev.X, ev.Y); ok {
+					it := layout.Cells[idx].It
+					a.later(func() { a.activateItem(it) })
+				}
+			case ev.Kind == ui.PointerPress && ev.Button == 1:
+				a.resolveGridContextAt(tab, layout, ev.X, ev.Y)
+				b := box.Bounds()
+				a.openGridMenu(b.X+ev.X, b.Y+ev.Y, false)
 			}
-		}
-		if box.RightClicked() {
-			x, y, _ := box.PointerPosition()
-			a.resolveGridContextAt(tab, layout, x, y)
-			b := box.Bounds()
-			a.openGridMenu(b.X+x, b.Y+y, false)
-		}
+		})
 
 		openKeyboardMenu := func() {
 			a.resolveGridContextSelection(tab)
@@ -416,7 +435,7 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 		// eye reads the picture, not a white rectangle around it.
 		imageTile := it.Kind == "image" || it.Kind == "video"
 		cardFace := th.Surface
-		cardBorder := ui.Color{}
+		cardBorder := s.Color{}
 		borderWidth := float32(0)
 		if selected {
 			cardBorder = th.Accent.Alpha(.92)
@@ -424,10 +443,10 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 		}
 		if i == hover {
 			if imageTile {
-				p.Shadow(imgR, 14, 0, 4, 16, 0, ui.RGBA(0, 0, 0, .13))
+				p.Shadow(imgR, 14, 0, 4, 16, 0, s.RGBA(0, 0, 0, .13))
 			} else {
 				cardFace = th.SurfaceHover
-				p.Shadow(card, 10, 0, 3, 10, 0, ui.RGBA(0, 0, 0, .10))
+				p.Shadow(card, 10, 0, 3, 10, 0, s.RGBA(0, 0, 0, .10))
 			}
 			if !selected {
 				cardBorder = th.Accent.Alpha(.35)
@@ -452,7 +471,7 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			iconY := imgR.Y + (imgR.H-side)/2 - 8
 			p.Icon(lucide.Folder(), ui.Rect{X: imgR.X + (imgR.W-side)/2, Y: iconY, W: side, H: side}, th.Accent.Alpha(.86))
 			label := "文件夹"
-			w, _ := p.MeasureText(0, ui.Span{Text: label, Size: 10.5, Weight: 500})
+			w := measureText(label, 10.5, 500)
 			drawInterfaceText(p, imgR.X+(imgR.W-w)/2, iconY+side+4, label, 10.5, 500, th.TextMuted.Alpha(.9))
 		} else if it.Kind == "image" || it.Kind == "video" {
 			bmp := a.thumb(it, a.settings.ThumbSize)
@@ -476,8 +495,8 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 				// measured from the interface font, which broke as soon as the
 				// user chose another one.
 				g := videoBadgeGeometry(ui.Rect{X: imgR.X + 8, Y: imgR.Y + 8})
-				p.Fill(g.Pill, ui.RGBA(0, 0, 0, 150), g.Pill.H/2)
-				p.Icon(lucide.Play(), g.Icon, ui.RGBA(255, 255, 255, 240))
+				p.Fill(g.Pill, s.RGBA(0, 0, 0, 150), g.Pill.H/2)
+				p.Icon(lucide.Play(), g.Icon, s.RGBA(255, 255, 255, 240))
 			}
 		} else if it.Kind == archiveKind {
 			// A container is drawn in the folder's visual family: the same tile
@@ -494,7 +513,7 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			iconY := imgR.Y + (imgR.H-side)/2 - 8
 			p.Icon(lucide.FileArchive(), ui.Rect{X: imgR.X + (imgR.W-side)/2, Y: iconY, W: side, H: side}, th.Accent.Alpha(.86))
 			label := "压缩包"
-			w, _ := p.MeasureText(0, ui.Span{Text: label, Size: 10.5, Weight: 500})
+			w := measureText(label, 10.5, 500)
 			drawInterfaceText(p, imgR.X+(imgR.W-w)/2, iconY+side+4, label, 10.5, 500, th.TextMuted.Alpha(.9))
 		} else {
 			p.Fill(imgR, th.SurfaceHover, tileRadius)
@@ -505,7 +524,7 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			icon := lucide.File()
 			side := float32(30)
 			p.Icon(icon, ui.Rect{X: imgR.X + (imgR.W-side)/2, Y: imgR.Y + (imgR.H-side)/2 - 8, W: side, H: side}, th.TextMuted)
-			w, _ := p.MeasureText(0, ui.Span{Text: ext, Size: 12, Weight: 600})
+			w := measureText(ext, 12, 600)
 			drawInterfaceText(p, imgR.X+(imgR.W-w)/2, imgR.Y+imgR.H/2+10, ext, 12, 600, th.TextMuted)
 		}
 		captionY := imgR.Y + imgR.H + 8
@@ -529,11 +548,11 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			// half name is no name. It still stays inside the gallery, and only
 			// a name too long even for that is shortened.
 			maxW := max(0, r.W-16)
-			textW, _ := p.MeasureText(0, ui.Span{Text: it.Name, Size: size, Weight: weight})
+			textW := measureText(it.Name, size, weight)
 			label := it.Name
 			if textW+padX*2 > maxW {
 				label = ellipsizeText(p, it.Name, size, weight, maxW-padX*2)
-				textW, _ = p.MeasureText(0, ui.Span{Text: label, Size: size, Weight: weight})
+				textW = measureText(label, size, weight)
 			}
 			pillW := min(textW+padX*2, maxW)
 			// Centred on the tile, then clamped inside the gallery so a tile at
@@ -546,19 +565,19 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 				x = right - pillW
 			}
 			pill := ui.Rect{X: x, Y: imgR.Y + imgR.H - 34, W: max(0, pillW), H: 25}
-			p.Fill(pill, ui.RGBA(10, 10, 11, 176), 8)
+			p.Fill(pill, s.RGBA(10, 10, 11, 176), 8)
 			// The label is centred on the pill's ink, not its top edge: a
 			// hand-tuned offset left it low once the font was pinned.
-			drawCenteredText(p, pill, pill.X+padX, label, size, weight, ui.RGBA(255, 255, 255, 240))
+			drawCenteredText(p, pill, pill.X+padX, label, size, weight, s.RGBA(255, 255, 255, 240))
 		}
 
 		if imageTile {
 			// Selection hugs the picture, not an invisible caption card.
 			if selected {
-				p.Stroke(imgR, th.Accent.Alpha(.92), 8, 2)
+				p.Border(imgR, th.Accent.Alpha(.92), 2, 8)
 			}
 		} else if borderWidth > 0 {
-			p.Stroke(card, cardBorder, tileRadius, borderWidth)
+			p.Border(card, cardBorder, borderWidth, tileRadius)
 		}
 		if selected {
 			badgeBase := card
@@ -567,7 +586,7 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			}
 			badge := ui.Rect{X: badgeBase.X + badgeBase.W - 28, Y: badgeBase.Y + 8, W: 22, H: 22}
 			p.Fill(badge, th.Accent, 10)
-			p.Icon(lucide.Check(), ui.Rect{X: badge.X + 6, Y: badge.Y + 6, W: 10, H: 10}, ui.RGBA(255, 255, 255, 255))
+			p.Icon(lucide.Check(), ui.Rect{X: badge.X + 6, Y: badge.Y + 6, W: 10, H: 10}, s.RGBA(255, 255, 255, 255))
 		}
 	}
 }
@@ -650,10 +669,11 @@ func (a *App) selectGridIndex(tab *Tab, layout gridLayout, idx int) {
 			height = float32(h)
 		}
 	}
-	tab.Scroll.Y = cy - height/2
-	if tab.Scroll.Y < 0 {
-		tab.Scroll.Y = 0
+	y := cy - height/2
+	if y < 0 {
+		y = 0
 	}
+	tab.Scroll.ScrollTo(0, y)
 	a.refresh()
 }
 

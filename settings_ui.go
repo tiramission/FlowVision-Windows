@@ -7,17 +7,21 @@ import (
 
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 // settingsModal presents the full settings catalog in the in-tree searchable
 // Settings surface. All controls bind to retained draft fields; this keeps an
 // edit alive across the rebuild that delivers its Changed notice.
-func (a *App) settingsModal(c *ui.Context) {
+func (a *App) settingsModal() {
+	c := ui.Current()
 	if !a.showSettings || !a.settingsModalOpen {
 		return
 	}
-	winW, winH := c.Size()
+	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+	sz := c.Size().Peek()
+	winW, winH := sz.Width, sz.Height
 	w := min(float32(880), winW-64)
 	h := min(float32(700), winH-96)
 	if w < 520 {
@@ -26,12 +30,16 @@ func (a *App) settingsModal(c *ui.Context) {
 	if h < 360 {
 		h = min(winH, 360)
 	}
-	ui.Modal(c, &a.settingsModalOpen, func() {
+	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep a.settingsModalOpen in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
+	components.Dialog(&a.settingsModalOpen, func(panel ui.Element) {
 		// The panel clips its own corners: the settings sidebar paints a
 		// translucent background across its full height, and without a clip of
 		// its own it squared off the dialog's top-left corner.
-		ui.Column(c).Width(w).Height(h).Key("settings-panel").Radius(14).Clip().Children(func() {
-			components.Settings(c, &a.settingsUI, a.settingsCategories(), components.SettingsOptions{
+		// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Height(h) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Column().Style(s.Width(w), s.Height(h), s.Radius(14), s.Overflow(s.Clip)).Key("settings-panel").Children(func() {
+			components.Settings(&a.settingsUI, a.settingsCategories(), components.SettingsOptions{
 				Title:             "设置",
 				SearchLabel:       "搜索设置",
 				SearchPlaceholder: "搜索设置项",
@@ -46,7 +54,7 @@ func (a *App) settingsModal(c *ui.Context) {
 				HideSearch:        false,
 			})
 		})
-	}).Radius(14).Clip()
+	})
 	// The X button and the modal's own Escape/backdrop handling both close the
 	// element before a callback can intervene. If a draft is pending, reopen the
 	// editor through the confirmation instead of dropping it silently.
@@ -55,28 +63,31 @@ func (a *App) settingsModal(c *ui.Context) {
 	}
 }
 
-func (a *App) settingsDiscardModal(c *ui.Context) {
+func (a *App) settingsDiscardModal() {
 	if !a.settingsConfirm {
 		return
 	}
 	wasOpen := a.settingsConfirm
-	th := c.Theme()
-	ui.Modal(c, &a.settingsConfirm, func() {
-		ui.Column(c).Width(450).Gap(11).Children(func() {
-			dialogHeader(c, lucide.CircleAlert(), "放弃未保存的修改？", "本次修改不会生效。")
-			components.Text(c, "设置尚未保存。继续编辑会保留当前草稿；放弃修改将恢复上次保存的值。").
-				FontSize(12).TextColor(th.TextMuted)
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if components.Button(c, "继续编辑", components.ButtonSecondary).Clicked() {
+
+	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep a.settingsConfirm in a *ui.Signal and pass it
+	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
+	components.Dialog(&a.settingsConfirm, func(panel ui.Element) {
+		ui.Column().Style(s.Width(450), s.Gap(11)).Children(func() {
+			dialogHeader(lucide.CircleAlert(), "放弃未保存的修改？", "本次修改不会生效。")
+			components.Text("设置尚未保存。继续编辑会保留当前草稿；放弃修改将恢复上次保存的值。").
+				FontSize(12).TextColor(s.Palette.TextMuted)
+			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+				// TODO(mygo 1.0): this handler changes a.settingsConfirm, a.settingsCloseAfter, a.settingsModalOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+				components.Button("继续编辑", components.ButtonSecondary).OnClick(func() {
 					a.settingsConfirm = false
 					a.settingsCloseAfter = nil
 					a.settingsModalOpen = true
 					a.refresh()
-				}
-				if components.Button(c, "放弃修改", components.ButtonPrimary).Clicked() {
+				})
+				components.Button("放弃修改", components.ButtonPrimary).OnClick(func() {
 					a.settingsConfirm = false
 					a.closeSettingsNow()
-				}
+				})
 			})
 		})
 	})
@@ -95,25 +106,29 @@ func (a *App) settingsDiscardModal(c *ui.Context) {
 	}
 }
 
-func (a *App) settingsHeaderActions(c *ui.Context) {
+func (a *App) settingsHeaderActions() {
+	c := ui.Current()
 	th := c.Theme()
 	// The heading's text sits optically higher than its buttons. Lift the
 	// action group as one unit so the badge and both buttons share the title's
 	// baseline without changing the heading height.
-	ui.Row(c).AlignSelf(ui.Center).Shrink(0).Gap(th.Space(2)).Margin(-th.Space(1.5), 0, 0, 0).Children(func() {
+	// TODO(mygo 1.0): .Gap(th.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Margin(-th.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	ui.Row().Style(s.AlignSelf(s.Center), s.NoShrink(true), s.Gap(th.Space(2)), s.Margin(-th.Space(1.5), 0, 0, 0)).Children(func() {
+		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.settingsDirty() {
 			// Badge opts itself into start alignment; wrap it so the action
 			// row can center it with the buttons.
-			ui.Row(c).AlignSelf(ui.Center).Shrink(0).Children(func() {
-				components.Badge(c, "未保存", components.BadgeOptions{Tone: components.BadgeWarning})
+			ui.Row().Style(s.AlignSelf(s.Center), s.NoShrink(true)).Children(func() {
+				components.Badge("未保存", components.BadgeOptions{Tone: components.BadgeWarning})
 			})
 		}
-		if components.Button(c, "恢复默认", components.ButtonGhost).Clicked() {
+		components.Button("恢复默认", components.ButtonGhost).OnClick(func() {
 			a.resetSettingsDraft()
-		}
-		if components.Button(c, "保存", components.ButtonPrimary).Clicked() {
+		})
+		components.Button("保存", components.ButtonPrimary).OnClick(func() {
 			a.later(a.applySettings)
-		}
+		})
 	})
 }
 
@@ -140,8 +155,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Keywords:    []string{"thumbnail", "thumb", "缩略图"},
 							Leading:     settingsIcon(lucide.Image()),
 							Stacked:     true,
-							Build: func(c *ui.Context) {
-								a.settingsSlider(c, &a.draftThumbSize, 96, 480, 8, "缩略图宽度", "px")
+							Build: func() {
+								a.settingsSlider(&a.draftThumbSize, 96, 480, 8, "缩略图宽度", "px")
 							},
 						},
 						{
@@ -150,8 +165,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Keywords:    []string{"grid", "gap", "间距"},
 							Leading:     settingsIcon(lucide.Grid3x3()),
 							Stacked:     true,
-							Build: func(c *ui.Context) {
-								a.settingsSlider(c, &a.draftGridGap, 0, 24, 2, "网格间距", "px")
+							Build: func() {
+								a.settingsSlider(&a.draftGridGap, 0, 24, 2, "网格间距", "px")
 							},
 						},
 						{
@@ -159,8 +174,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "关闭后卡片只保留画面，瀑布流更沉浸",
 							Keywords:    []string{"caption", "filename", "name", "文件名", "卡片"},
 							Leading:     settingsIcon(lucide.Type()),
-							Build: func(c *ui.Context) {
-								components.Switch(c, &a.draft.ShowCardNames, "显示卡片文件名", components.SwitchOptions{HideLabel: true, Compact: true})
+							Build: func() {
+								components.Switch(&a.draft.ShowCardNames, "显示卡片文件名", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
 						},
 					},
@@ -174,12 +189,12 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Keywords:    []string{"sidebar", "width", "侧边栏", "宽度"},
 							Leading:     settingsIcon(lucide.PanelLeft()),
 							Stacked:     true,
-							Build: func(c *ui.Context) {
-								ui.Row(c).FillWidth().Gap(16).AlignItems(ui.Center).Children(func() {
-									ui.Column(c).Grow(1).MinWidth(0).Children(func() {
-										a.settingsSlider(c, &a.draftSidebarW, 160, 520, 4, "侧边栏宽度", "px")
+							Build: func() {
+								ui.Row().Style(s.Width(s.Fill), s.Gap(16), s.Align(s.Center)).Children(func() {
+									ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+										a.settingsSlider(&a.draftSidebarW, 160, 520, 4, "侧边栏宽度", "px")
 									})
-									components.Switch(c, &a.draft.Sidebar, "显示侧边栏", components.SwitchOptions{HideLabel: true, Compact: true})
+									components.Switch(&a.draft.Sidebar, "显示侧边栏", components.SwitchOptions{HideLabel: true, Compact: true})
 								})
 							},
 						},
@@ -188,8 +203,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "侧边栏里的用户目录、桌面、图片等固定入口；只用收藏和驱动器导航时可以关掉",
 							Keywords:    []string{"sidebar", "places", "位置", "侧边栏", "用户目录"},
 							Leading:     settingsIcon(lucide.PanelLeft()),
-							Build: func(c *ui.Context) {
-								components.Switch(c, &a.draft.ShowPlaces, "显示「位置」栏", components.SwitchOptions{HideLabel: true, Compact: true})
+							Build: func() {
+								components.Switch(&a.draft.ShowPlaces, "显示「位置」栏", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
 						},
 					},
@@ -209,8 +224,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "包含以点开头或带隐藏属性的文件",
 							Keywords:    []string{"hidden", "隐藏"},
 							Leading:     settingsIcon(lucide.EyeOff()),
-							Build: func(c *ui.Context) {
-								components.Switch(c, &a.draft.ShowHidden, "显示隐藏文件", components.SwitchOptions{HideLabel: true, Compact: true})
+							Build: func() {
+								components.Switch(&a.draft.ShowHidden, "显示隐藏文件", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
 						},
 						{
@@ -218,8 +233,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "在图片网格里同时列出文档、压缩包等文件",
 							Keywords:    []string{"files", "other", "非图片"},
 							Leading:     settingsIcon(lucide.FileText()),
-							Build: func(c *ui.Context) {
-								components.Switch(c, &a.draft.ShowOther, "显示非图片文件", components.SwitchOptions{HideLabel: true, Compact: true})
+							Build: func() {
+								components.Switch(&a.draft.ShowOther, "显示非图片文件", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
 						},
 						{
@@ -227,8 +242,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "最多向下扫描 5 层，适合整理照片库",
 							Keywords:    []string{"recursive", "folder", "递归", "子文件夹"},
 							Leading:     settingsIcon(lucide.FolderTree()),
-							Build: func(c *ui.Context) {
-								components.Switch(c, &a.draft.Recursive, "递归扫描子文件夹", components.SwitchOptions{HideLabel: true, Compact: true})
+							Build: func() {
+								components.Switch(&a.draft.Recursive, "递归扫描子文件夹", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
 						},
 						{
@@ -255,8 +270,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "名称从 Z 到 A，日期从新到旧",
 							Keywords:    []string{"descending", "降序"},
 							Leading:     settingsIcon(lucide.ArrowDownWideNarrow()),
-							Build: func(c *ui.Context) {
-								components.Switch(c, &a.draft.Desc, "降序排列", components.SwitchOptions{HideLabel: true, Compact: true})
+							Build: func() {
+								components.Switch(&a.draft.Desc, "降序排列", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
 						},
 					},
@@ -276,8 +291,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "直接铺满窗口看图；关闭后以带标题栏的窗口打开，仍可按 F11 切换",
 							Keywords:    []string{"immersive", "fullscreen", "auto", "沉浸", "全屏", "自动"},
 							Leading:     settingsIcon(lucide.Fullscreen()),
-							Build: func(c *ui.Context) {
-								components.Switch(c, &a.draft.ViewerAutoImmersive, "打开时自动沉浸", components.SwitchOptions{HideLabel: true, Compact: true})
+							Build: func() {
+								components.Switch(&a.draft.ViewerAutoImmersive, "打开时自动沉浸", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
 						},
 						{
@@ -285,8 +300,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "窗口化查看器显示尺寸、路径和元数据；沉浸时隐藏",
 							Keywords:    []string{"info", "metadata", "信息", "元数据"},
 							Leading:     settingsIcon(lucide.Info()),
-							Build: func(c *ui.Context) {
-								components.Switch(c, &a.draft.InfoPanel, "默认显示信息面板", components.SwitchOptions{HideLabel: true, Compact: true})
+							Build: func() {
+								components.Switch(&a.draft.InfoPanel, "默认显示信息面板", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
 						},
 						{
@@ -295,14 +310,14 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Keywords:    []string{"preload", "cache", "预加载", "缓存", "相邻", "悬停", "2560"},
 							Leading:     settingsIcon(lucide.Images()),
 							Stacked:     true,
-							Build: func(c *ui.Context) {
-								th := c.Theme()
-								ui.Row(c).Gap(8).Children(func() {
-									components.NumberInput(c.Key("settings-viewer-preload"), &a.draftPreload, 0, 8, 1).
+							Build: func() {
+								ui.Row().Style(s.Gap(8)).Children(func() {
+									// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
+									components.NumberInput(&a.draftPreload, 0, 8, 1).
 										Label("前后各预加载（张）").Width(180)
-									components.Text(c, "张").FontSize(10.5).TextColor(th.TextMuted)
-									ui.Spacer(c)
-									components.Text(c, "2560 预览 · 默认 2 张").FontSize(10).TextColor(th.TextMuted)
+									components.Text("张").FontSize(10.5).TextColor(s.Palette.TextMuted)
+									ui.Spacer()
+									components.Text("2560 预览 · 默认 2 张").FontSize(10).TextColor(s.Palette.TextMuted)
 								})
 							},
 						},
@@ -311,8 +326,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "相邻预览完成后在后台解码这张的原图，按 1 或放大到 100% 立即可用；只处理当前这张，切图即放弃，超大图会多占内存",
 							Keywords:    []string{"fullres", "original", "原图", "1:1", "100%", "实际大小", "像素"},
 							Leading:     settingsIcon(lucide.Maximize2()),
-							Build: func(c *ui.Context) {
-								components.Switch(c, &a.draft.ViewerAutoFullRes, "自动载入当前图原图", components.SwitchOptions{HideLabel: true, Compact: true})
+							Build: func() {
+								components.Switch(&a.draft.ViewerAutoFullRes, "自动载入当前图原图", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
 						},
 						{
@@ -320,8 +335,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "按住时临时放大到 100% 并可以拖动，松开回到原来的缩放",
 							Keywords:    []string{"long press", "长按", "100%", "原图", "缩放", "拖动"},
 							Leading:     settingsIcon(lucide.MousePointerClick()),
-							Build: func(c *ui.Context) {
-								a.viewerHoldZoomSetting(c)
+							Build: func() {
+								a.viewerHoldZoomSetting()
 							},
 						},
 						{
@@ -329,8 +344,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "按住时临时缩放到适合窗口，松开回到原来的缩放",
 							Keywords:    []string{"long press", "长按", "适合", "适应", "缩放", "右键"},
 							Leading:     settingsIcon(lucide.Minimize2()),
-							Build: func(c *ui.Context) {
-								a.viewerHoldFitSetting(c)
+							Build: func() {
+								a.viewerHoldFitSetting()
 							},
 						},
 					},
@@ -343,8 +358,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "关闭后，查看器会停在视频第一帧",
 							Keywords:    []string{"video", "play", "视频", "播放"},
 							Leading:     settingsIcon(lucide.Play()),
-							Build: func(c *ui.Context) {
-								components.Switch(c, &a.draft.PlayVideo, "打开视频时自动播放", components.SwitchOptions{HideLabel: true, Compact: true})
+							Build: func() {
+								components.Switch(&a.draft.PlayVideo, "打开视频时自动播放", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
 						},
 						{
@@ -352,8 +367,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "播放到结尾后从头继续",
 							Keywords:    []string{"video", "loop", "视频", "循环"},
 							Leading:     settingsIcon(lucide.Repeat()),
-							Build: func(c *ui.Context) {
-								components.Switch(c, &a.draft.LoopVideo, "循环播放视频", components.SwitchOptions{HideLabel: true, Compact: true})
+							Build: func() {
+								components.Switch(&a.draft.LoopVideo, "循环播放视频", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
 						},
 					},
@@ -387,24 +402,23 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Keywords:    []string{"prefetch", "preload", "background", "预加载", "后台", "整目录"},
 							Leading:     settingsIcon(lucide.Download()),
 							Stacked:     true,
-							Build: func(c *ui.Context) {
-								th := c.Theme()
+							Build: func() {
 								// One row: the switch, then the threshold it
 								// governs as a sentence with the field as its
 								// number. The item's own title already names the
 								// feature, so neither the switch nor the field
 								// repeats it.
-								ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Children(func() {
-									components.Switch(c, &a.draft.ThumbPrefetch, "后台预加载整个文件夹",
+								ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
+									components.Switch(&a.draft.ThumbPrefetch, "后台预加载整个文件夹",
 										components.SwitchOptions{HideLabel: true, Compact: true})
-									components.Text(c, "超过").FontSize(11).TextColor(th.TextMuted)
-									components.NumberInput(c, &a.draftPrefetchMax, 0, 10000, 50).
+									components.Text("超过").FontSize(11).TextColor(s.Palette.TextMuted)
+									components.NumberInput(&a.draftPrefetchMax, 0, 10000, 50).
 										Label("超过多少张不再补载").Width(104).
 										Disabled(!a.draft.ThumbPrefetch)
-									components.Text(c, "张不补载").FontSize(11).TextColor(th.TextMuted)
-									ui.Spacer(c)
-									components.Text(c, a.prefetchMaxHint()).FontSize(10.5).
-										TextColor(th.TextMuted.Alpha(.85)).SingleLine()
+									components.Text("张不补载").FontSize(11).TextColor(s.Palette.TextMuted)
+									ui.Spacer()
+									components.Text(a.prefetchMaxHint()).FontSize(10.5).
+										TextColor(s.Palette.TextMuted.Alpha(.85)).SingleLine()
 								})
 							},
 						},
@@ -414,26 +428,25 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Keywords:    []string{"cache", "disk", "缓存", "磁盘"},
 							Leading:     settingsIcon(lucide.HardDrive()),
 							Stacked:     true,
-							Build: func(c *ui.Context) {
-								th := c.Theme()
+							Build: func() {
 								limit := float64(a.draft.CacheLimitMB) * 1024 * 1024
 								ratio := 0.0
 								if limit > 0 {
 									ratio = float64(a.cacheInfo.Bytes) / limit
 								}
-								ui.Column(c).Width(340).Gap(6).Children(func() {
-									ui.Row(c).Gap(8).Children(func() {
-										components.NumberInput(c.Key("settings-cache-limit"), &a.draftCacheLimit, 200, 20000, 100).
+								ui.Column().Style(s.Width(340), s.Gap(6)).Children(func() {
+									ui.Row().Style(s.Gap(8)).Children(func() {
+										components.NumberInput(&a.draftCacheLimit, 200, 20000, 100).
 											Label("缓存上限（MB）").Width(150)
-										components.Text(c, "MB").FontSize(10.5).TextColor(th.TextMuted)
-										ui.Spacer(c)
-										components.Text(c, fmt.Sprintf("已用 %d%%", int(math.Round(min(ratio, 1)*100)))).
-											FontSize(10.5).TextColor(th.TextMuted)
+										components.Text("MB").FontSize(10.5).TextColor(s.Palette.TextMuted)
+										ui.Spacer()
+										components.Text(fmt.Sprintf("已用 %d%%", int(math.Round(min(ratio, 1)*100)))).
+											FontSize(10.5).TextColor(s.Palette.TextMuted)
 									})
-									components.Progress(c, ratio).Label("缓存占用率").Height(3)
+									components.Progress(ratio).Label("缓存占用率").Style(s.Height(3))
 									if ratio > 1 {
-										components.Text(c, "已超过上限，下次启动或浏览时会清理旧缩略图。").
-											FontSize(10).TextColor(th.Danger)
+										components.Text("已超过上限，下次启动或浏览时会清理旧缩略图。").
+											FontSize(10).TextColor(s.Palette.Danger)
 									}
 								})
 							},
@@ -444,14 +457,14 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Keywords:    []string{"clear", "cache", "清理", "缓存"},
 							Leading:     settingsIcon(lucide.BrushCleaning()),
 							Stacked:     true,
-							Build: func(c *ui.Context) {
-								ui.Row(c).Gap(8).Children(func() {
-									if components.Button(c, "清除缓存", components.ButtonSecondary).Clicked() {
+							Build: func() {
+								ui.Row().Style(s.Gap(8)).Children(func() {
+									components.Button("清除缓存", components.ButtonSecondary).OnClick(func() {
 										a.clearCache()
-									}
-									if components.Button(c, "打开缓存文件夹", components.ButtonOutline).Clicked() {
+									})
+									components.Button("打开缓存文件夹", components.ButtonOutline).OnClick(func() {
 										_ = (AppSvc{}).OpenFolder(a.cacheInfo.Dir)
-									}
+									})
 								})
 							},
 						},
@@ -465,10 +478,10 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: fmt.Sprintf("v%s · 从 GitHub Release 获取签名更新", appVersion()),
 							Keywords:    []string{"version", "update", "版本", "更新"},
 							Leading:     settingsIcon(lucide.CloudDownload()),
-							Build: func(c *ui.Context) {
-								if components.Button(c, "检查更新", components.ButtonSecondary).Clicked() {
+							Build: func() {
+								components.Button("检查更新", components.ButtonSecondary).OnClick(func() {
 									a.checkForUpdates()
-								}
+								})
 							},
 						},
 						{
@@ -476,10 +489,10 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "按场景查看浏览、网格、图片和视频查看器的全部快捷键",
 							Keywords:    []string{"shortcut", "help", "keyboard", "快捷键", "帮助"},
 							Leading:     settingsIcon(lucide.Keyboard()),
-							Build: func(c *ui.Context) {
-								if components.Button(c, "打开快捷键参考", components.ButtonSecondary).Clicked() {
+							Build: func() {
+								components.Button("打开快捷键参考", components.ButtonSecondary).OnClick(func() {
 									a.requestSettingsCloseAfter(a.openHelp)
-								}
+								})
 							},
 						},
 						{
@@ -487,10 +500,10 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Description: "GPL-3.0 · Go / MyGo 原生界面",
 							Keywords:    []string{"about", "关于", "license"},
 							Leading:     settingsIcon(lucide.Info()),
-							Build: func(c *ui.Context) {
-								if components.Button(c, "查看关于", components.ButtonGhost).Clicked() {
+							Build: func() {
+								components.Button("查看关于", components.ButtonGhost).OnClick(func() {
 									a.requestSettingsCloseAfter(func() { a.showAbout = true; a.refresh() })
-								}
+								})
 							},
 						},
 					},
@@ -503,9 +516,10 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 // archivePasswordsSetting is the multiline editor for the password list. One
 // line is one password; the options carry the mode so styling matches it, and
 // Lines gives the box room for a short list.
-func (a *App) archivePasswordsSetting(c *ui.Context) {
-	box := components.TextBox(c, &a.draftArchivePasswords, components.TextBoxOptions{Multiline: true})
-	box.Label("压缩包预设密码").Placeholder("每行一条密码").Lines(4, 120).FillWidth()
+func (a *App) archivePasswordsSetting() {
+	box := components.TextBox(&a.draftArchivePasswords, components.TextBoxOptions{Multiline: true})
+	// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
+	box.Label("压缩包预设密码").Placeholder("每行一条密码").FillWidth()
 }
 
 // parseArchivePasswords splits the editor's text into the stored list. Blank
@@ -523,35 +537,35 @@ func parseArchivePasswords(text string) []string {
 	return out
 }
 
-func (a *App) viewerHoldZoomSetting(c *ui.Context) {
-	sel := components.Select(c.Key("settings-viewer-hold-zoom"), &a.draft.ViewerHoldZoom)
+func (a *App) viewerHoldZoomSetting() {
+	sel := components.Select(&a.draft.ViewerHoldZoom)
 	sel.Trigger.Width(180).Label("长按左键")
 	sel.Trigger.Children(func() {
-		components.Text(c, viewerHoldZoomName(a.draft.ViewerHoldZoom)).SingleLine()
+		components.Text(viewerHoldZoomName(a.draft.ViewerHoldZoom)).SingleLine()
 	})
 	sel.Popup(func(panel ui.Element) {
 		for _, key := range []string{"peek", "jump", "off"} {
 			key := key
 			item := sel.Item(key)
 			item.Children(func() {
-				components.Text(c, viewerHoldZoomName(key)).SingleLine()
+				components.Text(viewerHoldZoomName(key)).SingleLine()
 			})
 		}
 	})
 }
 
-func (a *App) viewerHoldFitSetting(c *ui.Context) {
-	sel := components.Select(c.Key("settings-viewer-hold-fit"), &a.draft.ViewerHoldFit)
+func (a *App) viewerHoldFitSetting() {
+	sel := components.Select(&a.draft.ViewerHoldFit)
 	sel.Trigger.Width(180).Label("长按右键")
 	sel.Trigger.Children(func() {
-		components.Text(c, viewerHoldFitName(a.draft.ViewerHoldFit)).SingleLine()
+		components.Text(viewerHoldFitName(a.draft.ViewerHoldFit)).SingleLine()
 	})
 	sel.Popup(func(panel ui.Element) {
 		for _, key := range []string{"peek", "fit", "off"} {
 			key := key
 			item := sel.Item(key)
 			item.Children(func() {
-				components.Text(c, viewerHoldFitName(key)).SingleLine()
+				components.Text(viewerHoldFitName(key)).SingleLine()
 			})
 		}
 	})
@@ -579,63 +593,64 @@ func viewerHoldZoomName(key string) string {
 	}
 }
 
-func (a *App) themeSetting(c *ui.Context) {
-	sel := components.Select(c.Key("settings-theme"), &a.draftTheme)
+func (a *App) themeSetting() {
+	sel := components.Select(&a.draftTheme)
 	sel.Trigger.Width(180).Label("主题")
 	sel.Trigger.Children(func() {
-		components.Text(c, themeName(a.draftTheme)).SingleLine()
+		components.Text(themeName(a.draftTheme)).SingleLine()
 	})
 	sel.Popup(func(panel ui.Element) {
 		for _, key := range []string{"system", "light", "dark"} {
 			key := key
 			item := sel.Item(key)
 			item.Children(func() {
-				components.Text(c, themeName(key)).SingleLine()
+				components.Text(themeName(key)).SingleLine()
 			})
 		}
 	})
 }
 
-func (a *App) sortSetting(c *ui.Context) {
-	sel := components.Select(c.Key("settings-sort"), &a.draftSort)
+func (a *App) sortSetting() {
+	sel := components.Select(&a.draftSort)
 	sel.Trigger.Width(160).Label("排序方式")
 	sel.Trigger.Children(func() {
-		components.Text(c, sortLabel(a.draftSort)).SingleLine()
+		components.Text(sortLabel(a.draftSort)).SingleLine()
 	})
 	sel.Popup(func(panel ui.Element) {
 		for _, key := range []string{"name", "date", "size", "type"} {
 			key := key
 			item := sel.Item(key)
 			item.Children(func() {
-				components.Text(c, sortLabel(key)).SingleLine()
+				components.Text(sortLabel(key)).SingleLine()
 			})
 		}
 	})
 }
 
-func (a *App) settingsSlider(c *ui.Context, value *float64, lo, hi, step float64, label, unit string) {
-	th := c.Theme()
-	ui.Row(c).Width(340).Gap(8).AlignItems(ui.Center).Children(func() {
-		components.Slider(c, value, lo, hi, components.SliderOptions{Step: step}).Label(label).
+func (a *App) settingsSlider(value *float64, lo, hi, step float64, label, unit string) {
+	ui.Row().Style(s.Width(340), s.Gap(8), s.Align(s.Center)).Children(func() {
+		components.Slider(value, lo, hi, components.SliderOptions{Step: step}).Label(label).
 			Grow(1).MinWidth(0)
-		ui.Box(c).Width(58).Height(22).Radius(7).Background(th.Background.Alpha(.55)).
-			BorderWidth(1).BorderColor(th.Border.Alpha(.4)).Center().Children(func() {
-			components.Text(c, fmt.Sprintf("%d %s", int(math.Round(*value)), unit)).
-				FontSize(10.5).FontWeight(500).TextColor(th.TextMuted)
+		// TODO(mygo 1.0): .Background(s.Palette.Background.Alpha(.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .BorderColor(s.Palette.Border.Alpha(.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		ui.Box().Style(s.Width(58), s.Height(22), s.Radius(7), s.Background(s.Palette.Background.Alpha(.55)), s.BorderWidth(1), s.BorderColor(s.Palette.
+			Border.Alpha(.4)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			components.Text(fmt.Sprintf("%d %s", int(math.Round(*value)), unit)).
+				FontSize(10.5).FontWeight(500).TextColor(s.Palette.TextMuted)
 		})
 	})
 }
 
 // settingsCategoryIcon keeps the settings navigation consistent with the main
 // sidebar: active categories carry the accent, while inactive ones stay muted.
-func (a *App) settingsCategoryIcon(id string, icon *ui.SVG) func(*ui.Context, float32) {
-	return func(c *ui.Context, size float32) {
-		th := c.Theme()
-		color := th.TextMuted.Alpha(.9)
+func (a *App) settingsCategoryIcon(id string, icon *ui.SVG) func(float32) {
+	return func(size float32) {
+		color := s.Palette.TextMuted.Alpha(.9)
 		if a.settingsUI.Category == id {
-			color = th.Accent
+			color = s.Palette.Accent
 		}
-		components.Icon(c, icon).Size(size, size).TextColor(color)
+		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		components.Icon(icon).Style(s.Width(size), s.Height(size), s.TextColor(color))
 	}
 }
 

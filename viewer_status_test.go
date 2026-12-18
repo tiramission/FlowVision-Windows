@@ -125,8 +125,10 @@ func TestViewerFooterIsQuietForVideos(t *testing.T) {
 	a.viewer.Item = &Item{ID: "v", Name: "v.mp4", Kind: "video", Path: `C:\Pictures\v.mp4`}
 	a.settings.ViewerPreload = 0
 
-	if len(a.viewerStatusItems(nil)) != 0 {
-		t.Fatalf("a video reported %d readouts", len(a.viewerStatusItems(nil)))
+	// TODO(mygo 1.0): viewerStatusItems reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	if len(a.viewerStatusItems()) != 0 {
+		// TODO(mygo 1.0): viewerStatusItems reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+		t.Fatalf("a video reported %d readouts", len(a.viewerStatusItems()))
 	}
 	tt := ui.NewTester(a.view, 1280, 800)
 	tt.Frame()
@@ -144,7 +146,8 @@ func TestZoomReadoutStaysWithTheOthers(t *testing.T) {
 	a.viewer.Immersive = true
 	a.viewer.Zoom = 1
 
-	items := a.viewerStatusItems(nil)
+	// TODO(mygo 1.0): viewerStatusItems reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
+	items := a.viewerStatusItems()
 	if len(items) != 3 {
 		t.Fatalf("readouts = %d, want quality, preload and zoom", len(items))
 	}

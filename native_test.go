@@ -282,7 +282,7 @@ func TestNativeToolbarSortBinding(t *testing.T) {
 	if !ok {
 		t.Fatalf("sort trigger missing: %q", tt.Texts())
 	}
-	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	tt.Frame()
 	if err := tt.Click("日期"); err != nil {
 		t.Fatalf("sort option: %v", err)
@@ -299,7 +299,7 @@ func TestNativeToolbarSortBinding(t *testing.T) {
 	// field never inherits the previous one's order.
 	a.tab().Desc = true
 	tt.Frame()
-	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	tt.Frame()
 	if err := tt.Click("大小"); err != nil {
 		t.Fatalf("sort option: %v", err)
@@ -322,7 +322,7 @@ func TestNativeToolbarSortDirection(t *testing.T) {
 	if !ok {
 		t.Fatalf("sort trigger missing: %q", tt.Texts())
 	}
-	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	tt.Frame()
 
 	// One row per field; the direction is not a second set of rows.
@@ -368,7 +368,7 @@ func TestNativeToolbarViewMenuRecursive(t *testing.T) {
 	if !ok {
 		t.Fatalf("view options menu missing: %q", tt.Texts())
 	}
-	tt.ClickAt(more.Bounds.X+more.Bounds.W/2, more.Bounds.Y+more.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: more.Bounds.X + more.Bounds.W/2, Y: more.Bounds.Y + more.Bounds.H/2})
 	tt.Frame()
 	if err := tt.Click("递归扫描子文件夹"); err != nil {
 		t.Fatalf("recursive menu item: %v", err)
@@ -489,9 +489,9 @@ func TestNativeSettingsSliderBindsDraft(t *testing.T) {
 		t.Fatalf("thumbnail slider missing: %q", tt.Texts())
 	}
 	y := info.Bounds.Y + info.Bounds.H/2
-	tt.Press(info.Bounds.X+info.Bounds.W*0.2, y)
-	tt.Move(info.Bounds.X+info.Bounds.W*0.8, y)
-	tt.Release(info.Bounds.X+info.Bounds.W*0.8, y)
+	tt.Press(ui.Point{X: info.Bounds.X + info.Bounds.W*0.2, Y: y}, 0)
+	tt.MoveTo(ui.Point{X: info.Bounds.X + info.Bounds.W*0.8, Y: y})
+	tt.Release(ui.Point{X: info.Bounds.X + info.Bounds.W*0.8, Y: y})
 	tt.Frame()
 	if a.draftThumbSize <= 300 {
 		t.Fatalf("slider changed a local copy; draft thumb size = %.0f", a.draftThumbSize)
@@ -511,7 +511,7 @@ func TestNativeSettingsThemeSelect(t *testing.T) {
 	if !ok {
 		t.Fatalf("theme selector missing: %q", tt.Texts())
 	}
-	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	tt.Frame()
 	if err := tt.Click("深色"); err != nil {
 		t.Fatalf("theme option: %v", err)
@@ -534,7 +534,7 @@ func TestNativeSettingsNarrowNavigation(t *testing.T) {
 	if !ok {
 		t.Fatalf("narrow category selector missing: %q", tt.Texts())
 	}
-	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	tt.Frame()
 	if err := tt.Click("缓存与更新"); err != nil {
 		t.Fatalf("narrow cache category: %v", err)
@@ -571,7 +571,7 @@ func TestNativeSettingsSwitchPersists(t *testing.T) {
 		t.Fatal("draft did not copy the persisted value")
 	}
 	if info, ok := tt.AccessByRole(ui.RoleSwitch, "显示侧边栏"); ok {
-		tt.ClickAt(info.Bounds.X+info.Bounds.W/2, info.Bounds.Y+info.Bounds.H/2)
+		tt.ClickAt(ui.Point{X: info.Bounds.X + info.Bounds.W/2, Y: info.Bounds.Y + info.Bounds.H/2})
 	} else {
 		t.Fatal("sidebar switch has no accessible target")
 	}
@@ -673,7 +673,7 @@ func TestNativeGridContextMenu(t *testing.T) {
 	it := a.tab().Items[0]
 	it.Name, it.Path, it.Kind, it.Ext = "a.png", pic, "image", ".png"
 	tt := ui.NewTester(a.view, 1280, 800)
-	tt.RightClickAt(60, 220)
+	tt.RightClickAt(ui.Point{X: 60, Y: 220})
 	tt.Frame()
 	if !tt.HasText("在资源管理器中显示") {
 		t.Fatalf("context menu did not open: %q", tt.Texts())
@@ -712,7 +712,7 @@ func TestNativeGridContextMenuKeyboard(t *testing.T) {
 		it := a.tab().Items[0]
 		it.Name, it.Path, it.Kind, it.Ext = "a.png", pic, "image", ".png"
 		tt := ui.NewTester(a.view, 1280, 800)
-		tt.ClickAt(60, 220)
+		tt.ClickAt(ui.Point{X: 60, Y: 220})
 		tt.Frame()
 		tt.Key(tc.mod, tc.key)
 		tt.Frame()
@@ -728,9 +728,9 @@ func TestNativeGridContextMenuKeyboard(t *testing.T) {
 func TestNativeGridBlankContextMenu(t *testing.T) {
 	a := newViewTestApp()
 	tt := ui.NewTester(a.view, 1280, 800)
-	tt.ClickAt(60, 220)
+	tt.ClickAt(ui.Point{X: 60, Y: 220})
 	tt.Frame()
-	tt.RightClickAt(60, 650)
+	tt.RightClickAt(ui.Point{X: 60, Y: 650})
 	tt.Frame()
 	if !a.gridMenuOpen || !tt.HasText("新建文件夹…") || tt.HasText("在资源管理器中显示") {
 		t.Fatalf("blank menu: open=%v texts=%q", a.gridMenuOpen, tt.Texts())
@@ -756,9 +756,9 @@ func TestNativeGridKeyboardMenuVisibleAfterScroll(t *testing.T) {
 	}
 	tt := ui.NewTester(a.view, 1280, 800)
 	tt.Frame()
-	tt.Scroll(600, 400, 0, 100000)
+	tt.Scroll(ui.Point{X: 600, Y: 400}, 0, 100000)
 	tt.Frame()
-	tt.ClickAt(1000, 600)
+	tt.ClickAt(ui.Point{X: 1000, Y: 600})
 	tt.Frame()
 	tb.Selected = map[string]bool{}
 	tb.Anchor = ""
@@ -874,7 +874,7 @@ func TestSettingsEscapeKeepsDraft(t *testing.T) {
 func TestNativeGridKeyboardSelection(t *testing.T) {
 	a := newViewTestApp()
 	tt := ui.NewTester(a.view, 1280, 800)
-	tt.ClickAt(60, 220)
+	tt.ClickAt(ui.Point{X: 60, Y: 220})
 	tt.Frame()
 	if len(a.tab().Selected) != 1 {
 		t.Fatalf("click selected %d", len(a.tab().Selected))
@@ -959,7 +959,7 @@ func TestNativeFolderTreeRootAndLeaves(t *testing.T) {
 	}
 
 	open := a.treeRootOpenPtr(rootPath)
-	tt.ClickAt(root.Bounds.X+root.Bounds.W/2, root.Bounds.Y+root.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: root.Bounds.X + root.Bounds.W/2, Y: root.Bounds.Y + root.Bounds.H/2})
 	tt.Frame()
 	if *open {
 		t.Fatal("clicking the current folder did not collapse it")
@@ -1007,7 +1007,7 @@ func TestNativeFolderTreeArrowExpandsWithoutNavigating(t *testing.T) {
 	before := a.tab().Path
 	// The arrow occupies the first 14 DIP inside the row, after its depth
 	// indentation. Click it, not the label.
-	tt.ClickAt(branch.Bounds.X+27, branch.Bounds.Y+branch.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: branch.Bounds.X + 27, Y: branch.Bounds.Y + branch.Bounds.H/2})
 	tt.Frame()
 	if a.tab().Path != before {
 		t.Fatalf("clicking the disclosure arrow navigated to %q", a.tab().Path)
@@ -1080,7 +1080,7 @@ func TestNativeSortMenuRowsSnapshot(t *testing.T) {
 	if !ok {
 		t.Fatalf("trigger missing")
 	}
-	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	tt.Frame()
 
 	texts := tt.Texts()

@@ -18,13 +18,13 @@ func TestFillWidthFollowsScrolling(t *testing.T) {
 	}
 
 	tab := a.tab()
-	tab.Scroll.Y = 0
+	tab.Scroll.ScrollTo(0, 0)
 	a.noteGridActivity(tab)
 	if got := a.fillWidth(now); got != thumbFillIdle {
 		t.Fatalf("an unchanged offset narrowed the fill to %d", got)
 	}
 
-	tab.Scroll.Y = 480
+	tab.Scroll.ScrollTo(0, 480)
 	a.noteGridActivity(tab)
 	if got := a.fillWidth(now); got != thumbFillBusy {
 		t.Fatalf("scrolling left the fill at %d wide, want %d", got, thumbFillBusy)

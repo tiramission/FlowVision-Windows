@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"flowvision/internal/components"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,7 +33,7 @@ const (
 
 // color maps a tone onto the theme, so the state machine above needs no theme
 // and can be checked without building a view.
-func (t fillChipTone) color(th *ui.Theme) ui.Color {
+func (t fillChipTone) color(th *ui.Theme) s.Color {
 	switch t {
 	case fillToneBusy:
 		return th.Text
@@ -44,29 +45,32 @@ func (t fillChipTone) color(th *ui.Theme) ui.Color {
 
 // taskChip draws the fill chip. Only a running fill or a failure opens the task
 // panel: in a quiet state there is nothing to cancel and nothing to read.
-func (a *App) taskChip(c *ui.Context, th *ui.Theme) {
+func (a *App) taskChip(th *ui.Theme) {
 	chip := a.fillChip()
+	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if !chip.Actionable {
-		box := ui.Box(c).Padding(3, 9).Radius(999).AlignItems(ui.Center).
-			AlignSelf(ui.Center).Background(th.Text.Alpha(.04)).
-			Border(1, th.Border.Alpha(.7))
+		// TODO(mygo 1.0): .Background(th.Text.Alpha(.04)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Border(th.Border.Alpha(.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		box := ui.Box().Style(s.Padding(3, 9), s.Radius(999), s.Align(s.Center), s.AlignSelf(s.Center), s.Background(th.Text.Alpha(.04)), s.BorderWidth(1), s.BorderColor(th.Border.Alpha(.7)))
 		box.Children(func() {
-			components.Text(c, chip.Label).FontSize(11).TextColor(chip.Tone.color(th))
+			components.Text(chip.Label).FontSize(11).TextColor(chip.Tone.color(th))
 		})
 		box.Tooltip(chip.Tip)
 		return
 	}
-	btn := ui.ButtonBase(c).Label(chip.Label).Focusable().Role(ui.RoleButton).
-		Padding(3, 9).Radius(999).AlignItems(ui.Center).AlignSelf(ui.Center).
-		Background(th.Text.Alpha(.05)).Border(1, th.Border)
+	// TODO(mygo 1.0): .Background(th.Text.Alpha(.05)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	// TODO(mygo 1.0): .Border(th.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	btn := ui.ButtonBase().Label(chip.Label).Focusable().Role(ui.RoleButton).
+		Style(s.Padding(3, 9), s.Radius(999), s.Align(s.Center), s.AlignSelf(s.Center), s.Background(th.Text.Alpha(.05)), s.BorderWidth(1), s.BorderColor(th.Border))
 	btn.Children(func() {
-		components.Text(c, chip.Label).FontSize(11).TextColor(chip.Tone.color(th))
+		components.Text(chip.Label).FontSize(11).TextColor(chip.Tone.color(th))
 	})
 	btn.Tooltip(chip.Tip)
-	if btn.Clicked() {
+	// TODO(mygo 1.0): this handler changes a.tasksOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	btn.OnClick(func() {
 		a.tasksOpen = !a.tasksOpen
 		a.refresh()
-	}
+	})
 }
 
 // fillChip describes the fill right now. A running fill reports progress, and
@@ -124,7 +128,8 @@ func (a *App) fillChip() fillChip {
 
 // tasksOverlay draws the task list in the window-level overlay, anchored to the
 // status bar so the popover keeps its material and flips above the bar.
-func (a *App) tasksOverlay(c *ui.Context) {
+func (a *App) tasksOverlay() {
+	c := ui.Current()
 	if !a.tasksOpen {
 		return
 	}
@@ -140,68 +145,76 @@ func (a *App) tasksOverlay(c *ui.Context) {
 		a.tasksOpen = false
 		return
 	}
-	ui.Overlay(c, func() {
-		windowW, windowH := c.Size()
-		anchor := ui.Box(c).Key("tasks-anchor").
-			Absolute().Left(windowW-48).Top(windowH-bottomBarHeight-6).
-			Size(1, 1).PassThrough()
-		components.Popover(c, anchor, &a.tasksOpen, func(panel ui.Element) {
-			panel.Role(ui.RoleDialog).Focusable().MinWidth(292).MaxWidth(360).
-				Padding(10).Gap(8)
-			a.buildTasksPanel(c, panel, now)
+	ui.Overlay(func() {
+		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
+		sz := c.Size().Peek()
+		windowW, windowH := sz.Width, sz.Height
+		// TODO(mygo 1.0): .Left(windowW - 48) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		// TODO(mygo 1.0): .Top(windowH - bottomBarHeight - 6) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+		anchor := ui.Box().Key("tasks-anchor").
+			Style(s.Position(s.Absolute), s.Left(windowW-48), s.Top(windowH-bottomBarHeight-6), s.Width(1), s.Height(1)).PassThrough(true)
+		components.Popover(anchor, &a.tasksOpen, func(panel ui.Element) {
+			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
+			// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
+			panel.Style(s.MinWidth(292), s.MaxWidth(360), s.Padding(10), s.Gap(8))
+			a.buildTasksPanel(panel, now)
 		})
 	})
 }
 
-func (a *App) buildTasksPanel(c *ui.Context, panel ui.Element, now time.Time) {
-	th := c.Theme()
+func (a *App) buildTasksPanel(panel ui.Element, now time.Time) {
 	visible := a.visibleTasks(now)
-	components.Text(c, "后台任务").FontSize(11).TextColor(th.TextMuted)
-	ui.Box(c).FillWidth().Height(1).Margin(0, 2, 6, 2).
-		Background(th.Border).Shrink(0)
+	components.Text("后台任务").FontSize(11).TextColor(s.Palette.TextMuted)
+	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(0, 2, 6, 2), s.Background(s.Palette.
+		Border), s.NoShrink(true))
+	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for i, t := range visible {
 		if i > 0 {
-			ui.Box(c).FillWidth().Height(1).Margin(0, 6, 0, 6).
-				Background(th.Border).Shrink(0)
+			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(0, 6, 0, 6), s.Background(s.Palette.
+				Border), s.NoShrink(true))
 		}
 		title := t.Title
 		if t.Detail != "" {
 			title += " · " + t.Detail
 		}
-		row := ui.Column(c).FillWidth().Gap(5).Shrink(0)
+		row := ui.Column().Style(s.Width(s.Fill), s.Gap(5), s.NoShrink(true))
 		row.Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				components.Text(c, title).FontSize(12.5).Grow(1).MinWidth(0).
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				components.Text(title).FontSize(12.5).Grow(1).MinWidth(0).
 					SingleLine().Ellipsis("…")
 				switch t.State {
 				case taskRunning:
-					if t.cancel != nil && components.Button(c, "取消", components.ButtonGhost).Clicked() {
+					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+					components.Button("取消", components.ButtonGhost).OnClick(func() {
 						a.stopTask(t.ID)
 						a.refresh()
-					}
+					})
 				case taskFailed:
-					if components.Button(c, "关闭", components.ButtonGhost).Clicked() {
+					components.Button("关闭", components.ButtonGhost).OnClick(func() {
 						a.dropTask(t.ID)
 						a.refresh()
-					}
+					})
 				}
 			})
 			if t.State == taskRunning && t.Total > 0 {
 				ratio := float64(t.Done) / float64(t.Total)
-				components.Progress(c, ratio).Label(taskStatusLine(t)).Height(3)
+				components.Progress(ratio).Label(taskStatusLine(t)).Style(s.Height(3))
 			}
-			color := th.TextMuted
+			color := s.Palette.TextMuted
 			if t.State == taskFailed {
-				color = th.Danger
+				color = s.Palette.Danger
 			}
-			components.Text(c, taskStatusLine(t)).FontSize(10.5).
+			components.Text(taskStatusLine(t)).FontSize(10.5).
 				TextColor(color).SingleLine().Ellipsis("…")
 		})
 	}
-	if panel.OverlayShortcut(0, ui.KeyEscape) {
+	// TODO(mygo 1.0): this handler changes a.tasksOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	panel.OverlayShortcut(0, ui.KeyEscape, func() {
 		a.tasksOpen = false
 		a.refresh()
-	}
+	})
 }
 
 // taskStatusLine is the compact state under a task row; the viewer HUD uses the

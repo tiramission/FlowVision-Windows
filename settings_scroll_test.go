@@ -18,7 +18,7 @@ func TestSettingsScrollsToTheLastViewerGroup(t *testing.T) {
 	tt.Frame()
 	before := append([]byte(nil), tt.Image().Pix...)
 
-	tt.Wheel(800, 480, 0, 600)
+	tt.Wheel(ui.Point{X: 800, Y: 480}, 0, 600, false, 0)
 	tt.Advance(1200 * time.Millisecond)
 	tt.Frame()
 	after := tt.Image()
@@ -56,7 +56,7 @@ func TestSettingsShowsViewerPreloadScope(t *testing.T) {
 		if tt.HasText("自动载入当前图原图") {
 			break
 		}
-		tt.Wheel(800, 480, 0, 400)
+		tt.Wheel(ui.Point{X: 800, Y: 480}, 0, 400, false, 0)
 		tt.Advance(600 * time.Millisecond)
 		tt.Frame()
 	}

@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -16,8 +17,8 @@ func TestEllipsizeTextFitsTheWidth(t *testing.T) {
 	var measured map[string]float32
 	var results map[float32]string
 	var empty string
-	ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
 			if measured != nil {
 				return
 			}
@@ -27,7 +28,7 @@ func TestEllipsizeTextFitsTheWidth(t *testing.T) {
 				if w, ok := measured[s]; ok {
 					return w
 				}
-				w, _ := p.MeasureText(0, ui.Span{Text: s, Size: size, Weight: weight})
+				w := measureText(s, size, weight)
 				measured[s] = w
 				return w
 			}
@@ -81,14 +82,14 @@ func TestHoverPillFitsTheGallery(t *testing.T) {
 
 	var pillW, pillX float32
 	var label string
-	ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Draw(func(p *ui.Painter, r ui.Rect) {
+	ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
 			maxW := max(0, gallery.W-16)
-			textW, _ := p.MeasureText(0, ui.Span{Text: long, Size: size, Weight: weight})
+			textW := measureText(long, size, weight)
 			label = long
 			if textW+padX*2 > maxW {
 				label = ellipsizeText(p, long, size, weight, maxW-padX*2)
-				textW, _ = p.MeasureText(0, ui.Span{Text: label, Size: size, Weight: weight})
+				textW = measureText(label, size, weight)
 			}
 			pillW = min(textW+padX*2, maxW)
 			pillX = tile.X + (tile.W-pillW)/2

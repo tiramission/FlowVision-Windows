@@ -3,48 +3,38 @@ package main
 import (
 	"testing"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// TestPointerPositionReadWhileBuilding covers the pattern the grid relies on: a
-// view that reads the pointer while it builds, rather than inside a Draw
-// callback, sees each move. Read in Draw, the framework only repaints the last
-// frame's elements, so anything that follows the pointer — a hover mark, a name
-// pill — waits for some other reason to redraw.
-func TestPointerPositionReadWhileBuilding(t *testing.T) {
-	var over bool
+// TestGridHoverFollowsPointerMove covers the pattern the grid relies on: the
+// pointer callback records the tile under it and asks for a frame, so the next
+// build draws the hover mark. Reading the pointer while the view builds is no
+// longer how 1.0 works; the callback is.
+func TestGridHoverFollowsPointerMove(t *testing.T) {
+	var hover int = -1
 	var lastX float32
-	tt := ui.NewTester(func(c *ui.Context) {
-		box := ui.Box(c).Fill()
-		if x, _, ok := box.PointerPosition(); ok {
-			over, lastX = true, x
-		} else {
-			over = false
-		}
+	tt := ui.NewTester(func() {
+		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).
+			OnPointerMove(func(x, y float32) {
+				hover = int(x) / 40
+				lastX = x
+			})
 	}, 400, 300)
 	tt.Frame()
-	if over {
+	if hover != -1 {
 		t.Fatal("the pointer starts off the box")
 	}
 
-	// Inside.
-	tt.Move(200, 150)
+	tt.MoveTo(ui.Point{X: 200, Y: 150})
 	tt.Frame()
-	if !over {
-		t.Fatal("the pointer over the box was not seen while building")
+	if hover != 5 {
+		t.Fatalf("hover tile = %d, want 5", hover)
 	}
 
-	// Moving within the box is seen too, which is what a hover mark needs.
-	tt.Move(120, 150)
+	tt.MoveTo(ui.Point{X: 120, Y: 150})
 	tt.Frame()
-	if !over || lastX < 100 || lastX > 140 {
-		t.Fatalf("a move inside the box was not seen: over=%v x=%.1f", over, lastX)
-	}
-
-	// And leaving.
-	tt.Move(600, 400)
-	tt.Frame()
-	if over {
-		t.Fatal("the pointer leaving the box was not seen")
+	if hover != 3 || lastX != 120 {
+		t.Fatalf("hover = %d at %v, want 3 at 120", hover, lastX)
 	}
 }
