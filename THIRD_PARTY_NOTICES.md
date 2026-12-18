@@ -3,12 +3,14 @@
 FlowVision for Windows is distributed under GPL-3.0. The following third-party
 components are included in the binary or used at build time.
 
-## Onevra
+## Onevra (组件代码已并入本仓库)
 
 - Project: https://github.com/oneo-me/onevra
-- Used for: theme tokens, Sidebar, IconButton, TextBox, Switch, Button, Badge,
-  and Lucide icon packaging.
+- Used for: 界面控件与交互组件，代码位于 `internal/components`。
 - License: MIT
+
+本仓库不再依赖 `github.com/oneo-me/onevra` 模块；需要的组件代码复制到
+`internal/components` 后按本仓库的 MyGo 版本适配。
 
 ```
 MIT License
@@ -33,6 +35,12 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Lucide Icons
+
+- Project: https://lucide.dev
+- Used for: 86 vector icons in `internal/lucide`, generated from upstream SVG.
+- License: ISC（见 `internal/lucide/LICENSE`）
 
 ## MyGo
 

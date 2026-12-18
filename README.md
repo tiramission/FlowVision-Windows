@@ -4,7 +4,7 @@
 [![License](https://img.shields.io/badge/license-GPL--3.0-c5553a)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-4b5563)](#下载与安装)
 
-把本地图片和视频变成可浏览、可沉浸查看的瀑布流。FlowVision for Windows 是 [netdcy/FlowVision](https://github.com/netdcy/FlowVision)（macOS，Swift/AppKit）的 Windows 重写版：**Go + MyGo 原生 `ui` + Onevra**，不使用 WebView2、HTML 或 JavaScript，也不需要 cgo、Swift 或 Xcode。
+把本地图片和视频变成可浏览、可沉浸查看的瀑布流。FlowVision for Windows 是 [netdcy/FlowVision](https://github.com/netdcy/FlowVision)（macOS，Swift/AppKit）的 Windows 重写版：**Go + MyGo 原生 `ui`**，不使用 WebView2、HTML 或 JavaScript，也不需要 cgo、Swift 或 Xcode。
 
 ## 下载与安装
 
@@ -42,7 +42,7 @@ irm https://github.com/tiramission/FlowVision-Windows/releases/latest/download/i
 - **多选**：`Ctrl+点击`、`Shift+点击`、`Ctrl+M` 或右键「选择…」进入多选；「选择…」提供全选、按类型选择、选择同类、反向选择。多选栏提供收藏、复制路径、删除和取消选择。
 - **文件操作**：回收站删除、永久删除、重命名、新建文件夹、资源管理器定位、默认程序打开、复制路径；右键菜单与键盘操作并存。
 - **补载状态**：状态栏右侧常驻一个胶囊，统一以「补载」开头说明当前文件夹的缩略图补载：进行中显示百分比（`补载 42%`），可点开查看进度并取消；其余状态说明「为什么不补」——`就绪`、`按需`（网络文件夹或超过张数上限）、`关闭`、`已停止`、`失败`，各配一句说明。
-- **原生界面**：Onevra 的暖白画廊/中性暗房主题、陶土色强调色、Sidebar、IconButton、TextBox、Switch、Badge 与 Lucide 矢量图标；照片网格由 Go 侧的 `ui.Box.Draw` 虚拟化绘制。界面字体为 MiSans 官方可变字体（一个文件覆盖 100–900 全部字重），随安装包分发。
+- **原生界面**：暖白画廊/中性暗房主题、陶土色强调色、侧栏、图标按钮、输入框、开关、徽标与 Lucide 矢量图标（控件在仓库内的 `internal/components` 与 `internal/lucide`）；照片网格由 Go 侧的 `ui.Box.Draw` 虚拟化绘制。界面字体为 MiSans 官方可变字体（一个文件覆盖 100–900 全部字重），随安装包分发。
 - **签名更新**：MyGo `Updater` 校验 Ed25519 签名，支持增量补丁；应用内更新面板负责检查、显示中文发布说明、下载进度、安装与重启。
 
 ## 快捷键
@@ -111,7 +111,7 @@ go build -tags "debug mygo_nowebview" -o fvdebug.exe .
 go test -tags mygo_nowebview ./...
 ```
 
-测试覆盖目录扫描、自然排序、递归与隐藏文件、缩略图缓存与并发生成、EXIF、设置合并、Windows 保留名、文件操作、文件夹卡片、查看器翻页与缩放、指针锚定缩放、长按手势、侧键翻页、沉浸边缘命中、视频控件与码率、自绘标题栏、Onevra 设置页和 ffmpeg 隐藏窗口进程。
+测试覆盖目录扫描、自然排序、递归与隐藏文件、缩略图缓存与并发生成、EXIF、设置合并、Windows 保留名、文件操作、文件夹卡片、查看器翻页与缩放、指针锚定缩放、长按手势、侧键翻页、沉浸边缘命中、视频控件与码率、自绘标题栏、设置页和 ffmpeg 隐藏窗口进程。
 
 真实窗口回归通过 debug 构建的本地端点完成（`/ready`、`/state`、`/shot`、`/command`），覆盖多种窗口尺寸与主题、瀑布流滚动与恢复、多标签、最大化/全屏、查看器沉浸、设置、文件操作、菜单快捷键和窗口控制。
 
@@ -134,4 +134,4 @@ pwsh tools/bench_viewer.ps1 -Go "C:\path\to\go.exe" -Runs 10 -Out docs\viewer-be
 
 原项目 [FlowVision](https://github.com/netdcy/FlowVision) 是 macOS Swift/AppKit 应用，GPL-3.0。本仓库是独立重写，沿用 GPL-3.0，未包含上游二进制或 AppKit 代码；第三方组件许可见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
 
-UI 设计语言与控件来自 [Onevra](https://github.com/oneo-me/onevra)（MIT），通过 Go module `github.com/oneo-me/onevra/source` 引入。
+界面控件与 Lucide 图标源自 [Onevra](https://github.com/oneo-me/onevra)（MIT）与 [Lucide](https://lucide.dev)（ISC），代码已放在本仓库的 `internal/components`、`internal/lucide` 中，不再依赖外部模块。
