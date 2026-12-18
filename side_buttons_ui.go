@@ -2,8 +2,8 @@ package main
 
 import (
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"flowvision/internal/components"
+	"flowvision/internal/lucide"
 )
 
 // beginBindingCapture puts one shortcut field into listening mode. Unlike the

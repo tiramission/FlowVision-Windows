@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"flowvision/internal/lucide"
 )
 
 // gridCell is one tile of the waterfall. X/Y are in the content box's
@@ -216,7 +216,7 @@ func (a *App) gridView(c *ui.Context, tab *Tab) {
 	a.endThumbFrame(frame)
 	a.pumpThumbPrefetch(tab)
 
-	scroll := ui.Scroll(c).Fill().TrackScroll(&tab.Scroll).Padding(16).Gap(0).Key("media-grid-scroll")
+	scroll := ui.Scroll(c).Key("media-grid-scroll").Fill().TrackScroll(&tab.Scroll).Padding(16).Gap(0)
 	scroll.Children(func() {
 		// Keep the hit-test box at least as tall as the viewport so a
 		// secondary click below the last row still reaches the grid's

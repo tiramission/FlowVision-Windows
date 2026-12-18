@@ -2,12 +2,12 @@ package main
 
 import (
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"flowvision/internal/components"
+	"flowvision/internal/lucide"
 )
 
 // gridMenuEntry is one row of the grid's context menu. Divider rows render
-// the same hairline as Onevra's menu separators.
+// the same hairline as the menu's separators.
 type gridMenuEntry struct {
 	label    string
 	shortcut string

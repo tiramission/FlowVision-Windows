@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"flowvision/internal/components"
+	"flowvision/internal/lucide"
 )
 
 // Remote shares are read-only and live entirely in this process: the dialog

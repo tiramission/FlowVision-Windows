@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"flowvision/internal/components"
+	"flowvision/internal/lucide"
 )
 
 func (a *App) view(c *ui.Context) {
@@ -646,7 +646,7 @@ func (a *App) folderTreeCount(c *ui.Context, t *Tab) {
 	chip.Tooltip(fmt.Sprintf("当前文件夹有 %d 个子文件夹", n))
 }
 
-// folderTreeRow builds one folder row without losing the path key. Onevra's
+// folderTreeRow builds one folder row without losing the path key.
 // TreeItem derives its key from the visible label, which would collide when two
 // branches contain folders with the same name; TreeBase lets the path remain
 // the identity while the row gets a disclosure arrow, folder icon and selection.
@@ -1069,8 +1069,8 @@ func (a *App) toolbar(c *ui.Context) {
 	// Recursive scanning, card captions and hidden files are set-and-forget
 	// options. Search, media filtering, sorting and navigation stay in the
 	// command row; secondary navigation and folder actions live here. The
-	// menu itself is the shared self-drawn one: its rows carry icons, which
-	// Onevra's Menu does not offer.
+	// menu itself is the shared self-drawn one: its rows carry icons, which the
+	// shared Menu component does not offer.
 
 	divider := func() {
 		ui.Box(c).Width(1).Height(20).Background(th.Border.Alpha(.55)).Margin(2, 6)

@@ -2,7 +2,7 @@ package main
 
 import (
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
+	"flowvision/internal/components"
 )
 
 // The grid's context menu is where multi-select lives. A plain click selects

@@ -39,7 +39,7 @@ func newViewTestApp() *App {
 	return a
 }
 
-func TestNativeOnevraSidebar(t *testing.T) {
+func TestNativeSidebar(t *testing.T) {
 	a := newViewTestApp()
 	a.settings.Sidebar = true
 	a.sidebar = true
@@ -51,7 +51,7 @@ func TestNativeOnevraSidebar(t *testing.T) {
 	tt := ui.NewTester(a.view, 1280, 800)
 	for _, want := range []string{"收藏", "位置", "驱动器", "文件夹", "Pictures"} {
 		if !tt.HasText(want) {
-			t.Fatalf("Onevra sidebar missing %q: %q", want, tt.Texts())
+			t.Fatalf("sidebar missing %q: %q", want, tt.Texts())
 		}
 	}
 	tt.Frame()
@@ -86,7 +86,7 @@ func TestNativeSearchShortcut(t *testing.T) {
 	}
 }
 
-func TestNativeOnevraTabClose(t *testing.T) {
+func TestNativeTabClose(t *testing.T) {
 	a := newViewTestApp()
 	second := newTab(1, `C:\Other`)
 	second.Name = "Other"

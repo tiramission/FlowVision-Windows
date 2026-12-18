@@ -4,8 +4,8 @@ import (
 	"fmt"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"flowvision/internal/components"
+	"flowvision/internal/lucide"
 )
 
 func (a *App) overlays(c *ui.Context) {
@@ -183,13 +183,13 @@ func (a *App) aboutModal(c *ui.Context) {
 				})
 				ui.Column(c).Grow(1).Children(func() {
 					components.Text(c, "FlowVision").FontSize(21).Bold()
-					components.Text(c, "Windows 版 · 纯 Go / MyGo / Onevra").FontSize(10.5).TextColor(th.TextMuted)
+					components.Text(c, "Windows 版 · 纯 Go / MyGo 原生界面").FontSize(10.5).TextColor(th.TextMuted)
 				})
 				components.Badge(c, "v"+appVersion(), components.BadgeOptions{Tone: components.BadgeAccent})
 			})
 			ui.Divider(c)
 			components.Text(c, "原项目：netdcy/FlowVision（macOS，Swift/AppKit）").FontSize(10.5).TextColor(th.TextMuted)
-			components.Text(c, "Windows 重写：Go 后端与 MyGo 原生 ui 包，Onevra 提供主题与控件；不使用 WebView2、HTML 或 JavaScript。").
+			components.Text(c, "Windows 重写：Go 后端与 MyGo 原生 ui 包；不使用 WebView2、HTML 或 JavaScript。").
 				FontSize(10.5).TextColor(th.TextMuted)
 			components.Text(c, "许可证：GPL-3.0").FontSize(10.5)
 			if family := interfaceFont(); family != "" {

@@ -5,9 +5,8 @@ go 1.27.4
 require (
 	github.com/bodgit/sevenzip v1.6.5
 	github.com/cloudsoda/go-smb2 v0.0.0-20261105190815-95be04a983b8
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v0.11.1
 	github.com/nwaples/rardecode/v2 v2.4.6
-	github.com/oneo-me/onevra/source v0.2026.18
 	github.com/yeka/zip v0.0.0-20231116150916-03d6312748a9
 	golang.org/x/image v0.47.0
 	golang.org/x/sys v0.49.0

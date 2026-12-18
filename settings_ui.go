@@ -6,11 +6,11 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
-	"github.com/oneo-me/onevra/source/icons/lucide"
+	"flowvision/internal/components"
+	"flowvision/internal/lucide"
 )
 
-// settingsModal presents the full settings catalog in Onevra's searchable
+// settingsModal presents the full settings catalog in the in-tree searchable
 // Settings surface. All controls bind to retained draft fields; this keeps an
 // edit alive across the rebuild that delivers its Changed notice.
 func (a *App) settingsModal(c *ui.Context) {
@@ -484,7 +484,7 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 						},
 						{
 							ID: "about", Title: "关于 FlowVision",
-							Description: "GPL-3.0 · Go / MyGo / Onevra 原生界面",
+							Description: "GPL-3.0 · Go / MyGo 原生界面",
 							Keywords:    []string{"about", "关于", "license"},
 							Leading:     settingsIcon(lucide.Info()),
 							Build: func(c *ui.Context) {

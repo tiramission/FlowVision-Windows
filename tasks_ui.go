@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/oneo-me/onevra/source/components"
+	"flowvision/internal/components"
 )
 
 // fillChip is the resident status bar entry for the folder's thumbnail fill.
