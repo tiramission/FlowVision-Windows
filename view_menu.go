@@ -1,9 +1,9 @@
 package main
 
 import (
-	"github.com/egoist/mygo/ui"
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	"github.com/egoist/mygo/ui"
 )
 
 // 折叠菜单（工具栏的「更多操作」）。它与网格右键菜单共用一套自绘行渲染——

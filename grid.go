@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"flowvision/internal/lucide"
+	"github.com/egoist/mygo/ui"
 )
 
 // gridCell is one tile of the waterfall. X/Y are in the content box's

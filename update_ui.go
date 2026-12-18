@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"time"
 
+	"flowvision/internal/components"
+	"flowvision/internal/lucide"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
-	"flowvision/internal/components"
-	"flowvision/internal/lucide"
 )
 
 // UpdatePhase is the state of the in-app updater panel.

@@ -13,10 +13,10 @@ import (
 	"sync"
 	"time"
 
+	"flowvision/internal/components"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	mvideo "github.com/egoist/mygo/ui/video"
-	"flowvision/internal/components"
 )
 
 // Tab is one folder open in the window. The grid, the search field and the

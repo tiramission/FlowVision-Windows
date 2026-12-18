@@ -5,9 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	"github.com/egoist/mygo/ui"
 )
 
 func (a *App) view(c *ui.Context) {

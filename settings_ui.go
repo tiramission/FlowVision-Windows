@@ -5,9 +5,9 @@ import (
 	"math"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	"github.com/egoist/mygo/ui"
 )
 
 // settingsModal presents the full settings catalog in the in-tree searchable

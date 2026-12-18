@@ -3,8 +3,8 @@ package components
 import (
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"flowvision/internal/lucide"
+	"github.com/egoist/mygo/ui"
 )
 
 // SettingsState is application-owned presentation state, independent of setting values.

@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
 	"flowvision/internal/lucide"
+	"github.com/egoist/mygo/ui"
 )
 
 // NumberInputControl exposes layout on Element and editing on the text field.

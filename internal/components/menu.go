@@ -1,8 +1,8 @@
 package components
 
 import (
-	"github.com/egoist/mygo/ui"
 	"flowvision/internal/lucide"
+	"github.com/egoist/mygo/ui"
 )
 
 // menuState is what a menu's target keeps between frames: whether the menu

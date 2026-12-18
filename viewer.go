@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	"github.com/egoist/mygo/ui"
 )
 
 const (

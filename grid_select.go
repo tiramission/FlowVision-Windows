@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/egoist/mygo/ui"
 	"flowvision/internal/components"
+	"github.com/egoist/mygo/ui"
 )
 
 // The grid's context menu is where multi-select lives. A plain click selects

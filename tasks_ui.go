@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/egoist/mygo/ui"
 	"flowvision/internal/components"
+	"github.com/egoist/mygo/ui"
 )
 
 // fillChip is the resident status bar entry for the folder's thumbnail fill.

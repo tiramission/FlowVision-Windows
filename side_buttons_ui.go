@@ -1,9 +1,9 @@
 package main
 
 import (
-	"github.com/egoist/mygo/ui"
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	"github.com/egoist/mygo/ui"
 )
 
 // beginBindingCapture puts one shortcut field into listening mode. Unlike the

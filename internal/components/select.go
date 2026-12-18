@@ -1,9 +1,9 @@
 package components
 
 import (
+	"flowvision/internal/lucide"
 	"github.com/egoist/mygo/plugins/glass"
 	"github.com/egoist/mygo/ui"
-	"flowvision/internal/lucide"
 )
 
 // SelectParts composes MyGo's select behavior with a themed popup and an
