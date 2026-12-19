@@ -55,13 +55,14 @@ func SidebarItemWithLeading(label string, selected bool, leading func(size float
 	t := c.Theme()
 	row := ui.ButtonBase().Style(
 		s.Width(s.Fill), s.MinWidth(0), s.Height(t.Space(7)),
-		s.Padding(0, t.Space(2)), s.Radius(t.Radius),
+		s.Padding(0, t.Space(2)), s.Radius(t.Space(1.5)),
 		s.Align(s.Center), s.Justify(s.Start), s.Gap(t.Space(2)),
 		s.Background(s.Transparent), s.TextColor(s.Palette.Text),
-		s.Hover(s.Background(s.Palette.Text.Alpha(.04))),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed)),
 	)
 	if selected {
-		row.Style(s.Background(s.Palette.Text.Alpha(.08)))
+		row.Style(s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent))
 	}
 	row.Label(label)
 	row.Children(func() {

@@ -3,7 +3,6 @@ package components
 import (
 	"sync"
 
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -50,15 +49,21 @@ func (s *SliderControl) Dragged() (float64, float64, bool) {
 }
 
 // Slider creates a slider setting *value between lo and hi.
+//
+// With a Step it is MyGo's stepped slider (tick marks, drag snapping); without
+// one it is the plain slider. Both draw the theme's track, accent fill and knob.
 func Slider(value *float64, lo, hi float64, options ...SliderOptions) *SliderControl {
-	c := ui.Current()
-	t := c.Theme()
 	sig := BindFloat(value)
-	var opt ui.SliderOptions
+	var step float64
 	if len(options) > 0 {
-		opt.Step = options[0].Step
+		step = options[0].Step
 	}
-	sl := ui.SliderBase(sig, lo, hi, opt).Style(s.Height(t.Space(4)))
+	var sl ui.Element
+	if step > 0 {
+		sl = ui.StepSlider(sig, lo, hi, step)
+	} else {
+		sl = ui.Slider(sig, lo, hi)
+	}
 	ctrl := &SliderControl{}
 	sl.OnPress(func(down bool) {
 		if Press != nil {

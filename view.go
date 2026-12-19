@@ -1198,6 +1198,7 @@ func (a *App) toolbar() {
 					SingleLine().FontSize(12).TextColor(s.Palette.Text)
 			})
 		})
+		sortSel.Arrow()
 		// A click on the field already in use does not change the select's
 		// value, so its Changed stays quiet; the row reports the click itself.
 		// The field is captured before the select runs, because applying the

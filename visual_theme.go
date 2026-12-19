@@ -22,99 +22,91 @@ const (
 	viewerInfoPanelCompactFrom  float32 = 1000
 )
 
-// FlowVision's visual refresh keeps Onevra's component system but separates
-// two viewing contexts: a warm gallery for browsing and a neutral darkroom for
-// the viewer. The palette intentionally spends accent color only on selection,
-// primary actions and live state; surfaces stay quiet so photographs lead.
+// FlowVision's two viewing contexts share one neutral system language:
+// a grey-white desktop surface for browsing and a neutral darkroom for the
+// viewer. The palette spends the system blue only on selection, primary
+// actions and live state; surfaces stay quiet so photographs lead.
 
 func galleryPalette(dark bool) *ui.Theme {
 	if dark {
 		t := ui.DarkTheme()
 		t.Dark = true
-		accent := style.Hex("#e08a63")
+		accent := style.Hex("#4cc2ff")
 		black := style.RGB(0, 0, 0)
 		white := style.RGB(255, 255, 255)
-		t.Background = style.Hex("#141311")
-		t.Surface = style.Hex("#1d1b18")
-		t.SurfaceHover = style.Hex("#28251f")
-		t.SurfacePressed = style.Hex("#322e27")
-		t.Border = style.Hex("#3a352d")
-		t.Text = style.Hex("#ece8df")
-		t.TextMuted = style.Hex("#a8a196")
+		t.Background = style.Hex("#202020")
+		t.Surface = style.Hex("#2b2b2b")
+		t.SurfaceHover = style.Hex("#383838")
+		t.SurfacePressed = style.Hex("#454545")
+		t.Border = style.Hex("#3d3d3d")
+		t.Text = style.Hex("#f2f2f2")
+		t.TextMuted = style.Hex("#a6a6a6")
 		t.Accent = accent
-		t.AccentHover = accent.Mix(white, 0.12)
-		t.AccentPressed = accent.Mix(black, 0.12)
-		t.AccentText = style.Hex("#26160f")
-		t.Danger = style.Hex("#e58f95")
-		t.Warning = style.Hex("#e6b567")
-		t.Success = style.Hex("#79bea1")
-		t.Selection = accent.Alpha(0.16)
-		// Keyboard focus is a real control state, so the ring uses the accent
-		// itself instead of a 30% wash that measured below 3:1 on the warm
-		// surface. High contrast later replaces it with the strongest text tone.
+		t.AccentHover = accent.Mix(white, 0.16)
+		t.AccentPressed = accent.Mix(black, 0.16)
+		t.AccentText = style.Hex("#002a42")
+		t.Danger = style.Hex("#ff99a4")
+		t.Warning = style.Hex("#f0c674")
+		t.Success = style.Hex("#6ccb5f")
+		t.Selection = accent.Alpha(0.20)
 		t.Focus = accent
 		t.Scrollbar = t.Text.Alpha(.30)
-		t.Radius = 10
+		t.Radius = 8
 		return t
 	}
 
 	t := ui.LightTheme()
-	accent := style.Hex("#b54a29")
+	accent := style.Hex("#0067c0")
 	black := style.RGB(0, 0, 0)
 	white := style.RGB(255, 255, 255)
-	t.Background = style.Hex("#f3f0e9")
-	t.Surface = style.Hex("#faf8f3")
-	t.SurfaceHover = style.Hex("#ece8df")
-	t.SurfacePressed = style.Hex("#e0dbcf")
-	t.Border = style.Hex("#ddd8cd")
-	t.Text = style.Hex("#1f1e1a")
-	t.TextMuted = style.Hex("#6e6960")
+	t.Background = style.Hex("#f3f3f3")
+	t.Surface = style.Hex("#ffffff")
+	t.SurfaceHover = style.Hex("#f0f0f0")
+	t.SurfacePressed = style.Hex("#e5e5e5")
+	t.Border = style.Hex("#e0e0e0")
+	t.Text = style.Hex("#1b1b1b")
+	t.TextMuted = style.Hex("#606060")
 	t.Accent = accent
 	t.AccentHover = accent.Mix(black, 0.10)
 	t.AccentPressed = accent.Mix(black, 0.22)
 	t.AccentText = white
-	t.Danger = style.Hex("#b4444c")
-	t.Warning = style.Hex("#a9600b")
-	t.Success = style.Hex("#257a57")
+	t.Danger = style.Hex("#c42b1c")
+	t.Warning = style.Hex("#9d5d00")
+	t.Success = style.Hex("#0f7b0f")
 	t.Selection = accent.Alpha(0.14)
-	// A neutral focus ring keeps forms calm; the accent is reserved for the
-	// selected state and primary actions. Solid accent reaches 4.5:1 or better
-	// on the gallery surface, above the 3:1 focus requirement.
 	t.Focus = accent
 	t.Scrollbar = t.Text.Alpha(.26)
-	t.Radius = 10
+	t.Radius = 8
 	return t
 }
 
 // viewerPalette is always neutral dark, even when the gallery follows a light
-// desktop. A warm charcoal around photographs changes their apparent color;
+// desktop. A neutral charcoal around photographs changes their apparent color;
 // the viewer therefore removes color from its chrome instead of tinting it.
 func viewerPalette() *ui.Theme {
 	t := ui.DarkTheme()
 	t.Dark = true
-	accent := style.Hex("#d97757")
+	accent := style.Hex("#4cc2ff")
 	white := style.RGB(255, 255, 255)
 	black := style.RGB(0, 0, 0)
-	t.Background = style.Hex("#0a0a0b")
-	t.Surface = style.Hex("#141416")
-	t.SurfaceHover = style.Hex("#1d1d20")
-	t.SurfacePressed = style.Hex("#26262a")
-	t.Border = style.Hex("#2c2c31")
-	t.Text = style.Hex("#f2f2f3")
-	t.TextMuted = style.Hex("#9b9ba2")
+	t.Background = style.Hex("#131313")
+	t.Surface = style.Hex("#1f1f1f")
+	t.SurfaceHover = style.Hex("#2c2c2c")
+	t.SurfacePressed = style.Hex("#383838")
+	t.Border = style.Hex("#333333")
+	t.Text = style.Hex("#f2f2f2")
+	t.TextMuted = style.Hex("#a3a3a3")
 	t.Accent = accent
-	t.AccentHover = accent.Mix(white, 0.14)
-	t.AccentPressed = accent.Mix(black, 0.10)
-	t.AccentText = style.Hex("#1a0e09")
-	t.Danger = style.Hex("#f08a8a")
-	t.Warning = style.Hex("#e8b567")
-	t.Success = style.Hex("#74c69d")
+	t.AccentHover = accent.Mix(white, 0.16)
+	t.AccentPressed = accent.Mix(black, 0.16)
+	t.AccentText = style.Hex("#002a42")
+	t.Danger = style.Hex("#ff99a4")
+	t.Warning = style.Hex("#f0c674")
+	t.Success = style.Hex("#6ccb5f")
 	t.Selection = accent.Alpha(0.20)
-	// The darkroom controls need the same visible keyboard state as the gallery;
-	// the accent ring has ample contrast against the neutral black chrome.
 	t.Focus = accent
 	t.Scrollbar = t.Text.Alpha(.28)
-	t.Radius = 10
+	t.Radius = 8
 	return t
 }
 

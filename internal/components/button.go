@@ -43,7 +43,7 @@ func styleButton(b ui.Element, variant ButtonVariant, label string) ui.Element {
 	c := ui.Current()
 	t := c.Theme()
 	b.Style(
-		s.Padding(t.Space(1.5), t.Space(3.5)),
+		s.Padding(t.Space(1.25), t.Space(3)),
 		s.TextColor(s.Palette.Text),
 		s.BorderWidth(1),
 		s.BorderColor(s.Palette.Border),
@@ -56,19 +56,20 @@ func styleButton(b ui.Element, variant ButtonVariant, label string) ui.Element {
 	}
 	var bg, hover, pressed, fg, border s.Color
 	bg, hover, pressed, fg, border = s.Palette.Surface, s.Palette.SurfaceHover, s.Palette.SurfacePressed, s.Palette.Text, s.Palette.Border
-	radius := t.Radius
+	radius := t.Space(1.5)
 	var shadow s.Color
 	switch variant {
 	case ButtonPrimary:
 		bg, hover, pressed, fg = s.Palette.Accent, s.Palette.AccentHover, s.Palette.AccentPressed, s.Palette.AccentText
 		border = bg
 	case ButtonSecondary:
-		bg, fg = c.Theme().Background.Mix(c.Theme().Text, .08), s.Palette.Text
-		hover, pressed = c.Theme().Background.Mix(c.Theme().Text, .12), c.Theme().Background.Mix(c.Theme().Text, .18)
+		bg, hover, pressed, fg, border = s.Palette.Surface, s.Palette.SurfaceHover, s.Palette.SurfacePressed, s.Palette.Text, s.Palette.Border
 	case ButtonOutline:
 		bg, border = s.Color{}, s.Palette.Border
+		hover, pressed = s.Palette.SurfaceHover, s.Palette.SurfacePressed
 	case ButtonGhost:
 		bg, border = s.Color{}, s.Color{}
+		hover, pressed = s.Palette.SurfaceHover, s.Palette.SurfacePressed
 	case ButtonToolbar:
 		bg, hover, pressed, shadow = toolbarFace(t)
 		fg, border, radius = s.Palette.Text, s.Palette.Border.Alpha(0.8), t.Space(20)

@@ -3,6 +3,7 @@ package components
 import (
 	"sync"
 
+	"flowvision/internal/lucide"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -72,13 +73,11 @@ func (p *SelectParts[T]) Item(value T) Control {
 	item := p.sel.Item(value)
 	item.Style(
 		s.Padding(t.Space(1.5), t.Space(2.5)),
-		s.Radius(t.Radius),
+		s.Radius(t.Space(1)),
 		s.TextColor(s.Palette.Text),
-		s.Hover(s.Background(s.Palette.Text.Alpha(.04))),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Checked(s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent)),
 	)
-	if p.field != nil && *p.field == value {
-		item.Style(s.Background(s.Palette.Text.Alpha(.1)))
-	}
 	// The select chooses the value and closes its popup on its own; this only
 	// copies the choice into the app's field and asks for a frame. It runs
 	// alongside the select's own handler, not instead of it.
@@ -99,10 +98,25 @@ func Select[T comparable](selected *T) *SelectParts[T] {
 	base := ui.SelectBase(sig)
 	parts := &SelectParts[T]{Trigger: C(base.Trigger), sel: base, field: selected, sig: sig, th: t}
 	parts.Trigger = parts.Trigger.Style(
-		s.Padding(t.Space(1.5), t.Space(2.5)), s.Radius(t.Radius),
+		s.MinHeight(t.Space(7)), s.Padding(t.Space(1), t.Space(2.5)),
+		s.Radius(t.Space(1.5)), s.Align(s.Center),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Pressed(s.Background(s.Palette.SurfacePressed)),
 	)
 	return parts
+}
+
+// Arrow appends the chevron after the trigger's content. Call it after the
+// Children that fill the trigger, so it sits at the end.
+func (p *SelectParts[T]) Arrow() {
+	t := p.theme()
+	p.Trigger.Children(func() {
+		Icon(lucide.ChevronDown()).Style(
+			s.Width(t.Space(3.5)), s.Height(t.Space(3.5)), s.NoShrink(true),
+			s.TextColor(s.Palette.TextMuted),
+		)
+	})
 }
 
 // Sig exposes the select's signal, for tests and for a host that needs it.

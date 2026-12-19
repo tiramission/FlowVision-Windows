@@ -34,25 +34,23 @@ func (a *App) settingsModal() {
 	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
 	components.DialogOnClose(&a.settingsModalOpen, a.requestSettingsClose, func(panel ui.Element) {
 		// The panel clips its own corners: the settings sidebar paints a
-		// translucent background across its full height, and without a clip of
-		// its own it squared off the dialog's top-left corner.
-		// TODO(mygo 1.0): .Width(w) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Height(h) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Column().Style(s.Width(w), s.Height(h), s.Radius(14), s.Overflow(s.Clip)).Key("settings-panel").Children(func() {
-			components.Settings(&a.settingsUI, a.settingsCategories(), components.SettingsOptions{
-				Title:             "设置",
-				SearchLabel:       "搜索设置",
-				SearchPlaceholder: "搜索设置项",
-				CategoryLabel:     "设置分类",
-				ResultsTitle:      "搜索结果",
-				EmptyText:         "没有匹配的设置",
-				CloseLabel:        "取消",
-				Narrow:            w < 700,
-				Close:             a.requestSettingsClose,
-				HeaderActions:     a.settingsHeaderActions,
-				HideSidebar:       false,
-				HideSearch:        false,
-			})
+		// background across its full height, and without a clip of its own it
+		// squared off the dialog's top-left corner. Its own padding is dropped:
+		// the surface runs edge to edge inside the frame.
+		panel.Key("settings-panel").Style(s.Width(w), s.Height(h), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip))
+		components.Settings(&a.settingsUI, a.settingsCategories(), components.SettingsOptions{
+			Title:             "设置",
+			SearchLabel:       "搜索设置",
+			SearchPlaceholder: "搜索设置项",
+			CategoryLabel:     "设置分类",
+			ResultsTitle:      "搜索结果",
+			EmptyText:         "没有匹配的设置",
+			CloseLabel:        "取消",
+			Narrow:            w < 700,
+			Close:             a.requestSettingsClose,
+			HeaderActions:     a.settingsHeaderActions,
+			HideSidebar:       false,
+			HideSearch:        false,
 		})
 	})
 	// The X button and the modal's own Escape/backdrop handling both close the
@@ -541,6 +539,7 @@ func (a *App) viewerHoldZoomSetting() {
 	sel.Trigger.Children(func() {
 		components.Text(viewerHoldZoomName(a.draft.ViewerHoldZoom)).SingleLine()
 	})
+	sel.Arrow()
 	sel.Popup(func(panel ui.Element) {
 		for _, key := range []string{"peek", "jump", "off"} {
 			key := key
@@ -558,6 +557,7 @@ func (a *App) viewerHoldFitSetting() {
 	sel.Trigger.Children(func() {
 		components.Text(viewerHoldFitName(a.draft.ViewerHoldFit)).SingleLine()
 	})
+	sel.Arrow()
 	sel.Popup(func(panel ui.Element) {
 		for _, key := range []string{"peek", "fit", "off"} {
 			key := key
@@ -597,6 +597,7 @@ func (a *App) themeSetting() {
 	sel.Trigger.Children(func() {
 		components.Text(themeName(a.draftTheme)).SingleLine()
 	})
+	sel.Arrow()
 	sel.Popup(func(panel ui.Element) {
 		for _, key := range []string{"system", "light", "dark"} {
 			key := key
@@ -614,6 +615,7 @@ func (a *App) sortSetting() {
 	sel.Trigger.Children(func() {
 		components.Text(sortLabel(a.draftSort)).SingleLine()
 	})
+	sel.Arrow()
 	sel.Popup(func(panel ui.Element) {
 		for _, key := range []string{"name", "date", "size", "type"} {
 			key := key

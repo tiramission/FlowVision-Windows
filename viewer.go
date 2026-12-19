@@ -1194,7 +1194,7 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 		// being opened as the message. No picture exists yet.
 		ui.Box().Style(s.Grow(1), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
 			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
-				p.Fill(r, s.Hex("#0a0a0b"), 0)
+				p.Fill(r, s.Palette.Background, 0)
 				msg := "正在载入…"
 				if a.viewer.StepTarget != "" {
 					msg = "正在打开 " + a.viewer.StepTarget + "…"
@@ -1219,7 +1219,7 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
 			switch {
 			case it.Kind == "video" && a.viewer.Player != nil:
-				p.Fill(r, s.Hex("#0a0a0b"), 0)
+				p.Fill(r, s.Palette.Background, 0)
 				if !a.viewer.Player.Ready() {
 					msg := "正在载入视频…"
 					if err := a.viewer.Player.Err(); err != nil {
@@ -1248,7 +1248,7 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 					drawViewerCenteredText(p, r, a.viewer.Err, s.RGBA(240, 210, 210, 255))
 				}
 			case a.viewer.Bitmap == nil:
-				p.Fill(r, s.Hex("#0a0a0b"), 0)
+				p.Fill(r, s.Palette.Background, 0)
 				msg := "正在载入…"
 				if a.viewer.StepTarget != "" {
 					// A cross-folder step in flight: name the place being opened,
@@ -1266,7 +1266,7 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 				if bw <= 0 || bh <= 0 {
 					return
 				}
-				p.Fill(r, s.Hex("#0a0a0b"), 0)
+				p.Fill(r, s.Palette.Background, 0)
 				fit := viewerFitScale(bw, bh, a.viewer.Angle, r.W, r.H)
 				s := fit * a.viewer.Zoom
 				cx := r.X + r.W/2 + a.viewer.PanX

@@ -26,7 +26,7 @@ func TextBox(value *string, options TextBoxOptions) *TextBoxControl {
 	box := &TextBoxControl{field: value, sig: sig}
 	box.Element = ui.Row().Style(
 		s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(t.Space(1.5)),
-		s.Padding(t.Space(1.5), t.Space(2.5)), s.Radius(t.Radius),
+		s.Padding(t.Space(1), t.Space(2.5)), s.Radius(t.Space(1.5)),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 	)
 	box.Element.Children(func() {
@@ -46,7 +46,7 @@ func TextBox(value *string, options TextBoxOptions) *TextBoxControl {
 			// Style the widget itself, not a copy of its embedded Element: the
 			// copy would be a second handle to the same node and the Ref below
 			// would not reach the editor.
-			area.Style(s.Grow(1), s.MinWidth(0))
+			area.Style(s.Grow(1), s.MinWidth(0), inputBare(t))
 			box.input = area.Element
 			return
 		}
@@ -62,10 +62,19 @@ func TextBox(value *string, options TextBoxOptions) *TextBoxControl {
 			}
 		})
 		box.in = in
-		in.Style(s.Grow(1), s.MinWidth(0))
+		in.Style(s.Grow(1), s.MinWidth(0), inputBare(t))
 		box.input = in.Element
 	})
 	return box
+}
+
+// inputBare strips the widget's own field face: the row around it draws the
+// border, so the editor inside carries no box of its own.
+func inputBare(t *ui.Theme) s.Attr {
+	return s.Of(
+		s.Padding(0), s.MinHeight(t.Space(4)), s.Background(s.Transparent),
+		s.BorderWidth(0), s.Radius(0),
+	)
 }
 
 // TextBoxControl keeps the input so callers can chain input-only setters.

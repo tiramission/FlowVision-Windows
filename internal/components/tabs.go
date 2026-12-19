@@ -35,30 +35,55 @@ type TabsParts struct {
 
 // Tabs creates a row of tabs showing labels, of which *selected is the index of
 // the one chosen. A click writes the new index back to the field.
+//
+// The three variants share the system look: TabsUnderline marks the chosen tab
+// with an accent underline, TabsSegmented draws a rounded track with a raised
+// thumb, and TabsHighlight sets the chosen tab on a softly filled block. The
+// chosen state is a style state, so it follows the signal without remaking the
+// tabs.
 func Tabs(selected *int, variant TabsVariant, labels ...string) TabsParts {
 	sig := bindIntSignal(selected)
 	parts := &TabsParts{Chosen: -1}
 	if v := pendingTabsChoice.Swap(-1); v >= 0 {
 		parts.Chosen = int(v)
 	}
-	tabs := ui.Tabs(sig, labels...)
-	list := tabs.Element
 	c := ui.Current()
 	t := c.Theme()
-	list.Style(
-		s.Padding(t.Space(.5)), s.Radius(t.Space(2)),
-		s.Background(s.Palette.Surface),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-	)
+	var ch *ui.ChoiceElement
+	if variant == TabsSegmented {
+		ch = ui.Segmented(sig, labels...)
+	} else {
+		ch = ui.Tabs(sig, labels...)
+	}
+	list := ch.Element
+	switch variant {
+	case TabsSegmented:
+		list.Style(
+			s.Padding(t.Space(.5)), s.Gap(t.Space(.5)), s.Radius(t.Space(1.5)),
+			s.Background(s.Palette.Background),
+			s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		)
+	case TabsHighlight:
+		list.Style(s.Gap(t.Space(.5)), s.Padding(t.Space(.5)), s.Radius(t.Space(1.5)))
+	}
 	for i := range labels {
 		i := i
-		choice := tabs.Choice(i)
+		choice := ch.Choice(i)
 		choice.Style(
-			s.Padding(t.Space(.75), t.Space(2.25)), s.Radius(t.Space(1.5)),
+			s.Padding(t.Space(.75), t.Space(2.25)), s.Radius(t.Space(1)),
 			s.TextColor(s.Palette.TextMuted), s.FontSize(t.Rem(.85)),
+			s.Hover(s.TextColor(s.Palette.Text)),
 		)
-		if selected != nil && *selected == i {
-			choice.Style(s.Background(s.Palette.Background), s.TextColor(s.Palette.Text), s.FontWeight(s.Semibold))
+		switch variant {
+		case TabsSegmented:
+			choice.Style(s.Checked(
+				s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text), s.FontWeight(s.Semibold),
+				s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: s.RGBA(0, 0, 0, .12)}),
+			))
+		case TabsHighlight:
+			choice.Style(s.Checked(
+				s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent), s.FontWeight(s.Semibold),
+			))
 		}
 		choice.OnClick(func() {
 			if selected != nil && *selected != i {

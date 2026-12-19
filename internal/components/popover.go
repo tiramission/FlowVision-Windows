@@ -15,16 +15,17 @@ func Popover(anchor ui.Element, open *bool, build func(panel ui.Element)) {
 	}
 	sig := BindBool(open)
 	ui.PopoverBase(anchor, sig, func(panel ui.Element) {
+		t := ui.Current().Theme()
 		panel.Style(
-			s.Padding(ui.Current().Theme().Space(4)),
-			s.Gap(ui.Current().Theme().Space(3)),
-			s.Margin(ui.Current().Theme().Space(1), 0, 0, 0),
-			s.Radius(ui.Current().Theme().Radius*1.5),
+			s.Padding(t.Space(3)),
+			s.Gap(t.Space(2)),
+			s.Margin(t.Space(1), 0, 0, 0),
+			s.Radius(t.Space(2)),
 			s.TextColor(s.Palette.Text),
 			s.BorderWidth(1),
 			s.BorderColor(s.Palette.Border),
-			s.Shadow(s.BoxShadow{X: 0, Y: ui.Current().Theme().Space(1), Blur: ui.Current().Theme().Space(4), Spread: 0, Color: s.RGBA(0, 0, 0, .14)}),
-		).Material(glass.Glass{Tint: s.Palette.Background.Alpha(.92)})
+			s.Shadow(s.BoxShadow{X: 0, Y: t.Space(1), Blur: t.Space(4), Spread: 0, Color: s.RGBA(0, 0, 0, .16)}),
+		).Material(glass.Glass{Tint: s.Palette.Surface.Alpha(.96)})
 		if build != nil {
 			build(panel)
 		}
@@ -44,7 +45,20 @@ func DialogOnClose(open *bool, closed func(), build func(panel ui.Element)) {
 		return
 	}
 	sig := BindBool(open)
-	ui.Dialog(sig, func(panel ui.Element) {
+	// DialogBase rather than Dialog: the theme's dialog caps its panel at a
+	// fixed width, which clipped wide panels such as the settings surface.
+	ui.DialogBase(sig, func(backdrop, panel ui.Element) {
+		t := ui.Current().Theme()
+		backdrop.Style(s.Background(s.RGBA(0, 0, 0, .32)))
+		panel.Style(
+			s.Padding(t.Space(5)),
+			s.Gap(t.Space(3)),
+			s.Radius(t.Space(3)),
+			s.Background(s.Palette.Surface),
+			s.BorderWidth(1),
+			s.BorderColor(s.Palette.Border),
+			s.Shadow(s.BoxShadow{X: 0, Y: t.Space(2), Blur: t.Space(7), Spread: 0, Color: s.RGBA(0, 0, 0, .22)}),
+		)
 		if build != nil {
 			build(panel)
 		}
