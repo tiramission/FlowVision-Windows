@@ -295,7 +295,9 @@ func (a *App) remoteDialogBody(protocol string) {
 		host.Label("主机").Placeholder("主机名或 IP，例如 nas 或 192.168.1.10")
 
 		ui.Row().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
-			components.NumberInput(&a.remotePortDraft, 1, 65535, 1).Label("端口").Width(120)
+			// Wide enough for five digits beside the stepper: 65535 was
+			// being cut to its first two digits.
+			components.NumberInput(&a.remotePortDraft, 1, 65535, 1).Label("端口").Width(152)
 			user := components.TextBox(&a.remoteDraft.User, components.TextBoxOptions{}).Style(s.Grow(1), s.MinWidth(0))
 			user.Label("用户名").Placeholder("用户名（留空为匿名／当前会话）")
 		})
