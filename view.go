@@ -106,7 +106,7 @@ func (a *App) viewBody() {
 			if a.sidebar {
 				a.sidebarView()
 			}
-			ui.Column().Style(s.Grow(1), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
 				a.titleBar()
 				a.toolbar()
 				a.content()
