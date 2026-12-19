@@ -9,6 +9,11 @@ import (
 // so the host can re-render. The app sets it to its refresh.
 var Touch = func() {}
 
+// Press is told when a control begins or ends a press, so the host can hold
+// the tree it was made in until the pointer lifts: a slider remade mid-drag
+// loses the pointer it captured.
+var Press func(down bool)
+
 // touch asks the host for a frame, if a host is set: a control built by a test
 // without one simply changes the value.
 func touch() {

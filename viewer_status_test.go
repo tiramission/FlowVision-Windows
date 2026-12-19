@@ -105,7 +105,7 @@ func TestViewerFooterKeepsStatusWhenChromeHides(t *testing.T) {
 	}
 
 	a.viewer.ChromeVisible = false
-	tt.Frame()
+	refreshFrame(a, tt)
 	if !tt.HasText("大图") || !tt.HasText("预取 前1/2 后0/2") {
 		t.Fatalf("the readouts vanished with the controls: %q", tt.Texts())
 	}
@@ -192,7 +192,7 @@ func TestViewerStatusFadesAndComesBack(t *testing.T) {
 
 	// A change among them is enough to bring them back.
 	a.viewer.Zoom = 2
-	tt.Frame()
+	refreshFrame(a, tt)
 	if !tt.HasText("大图") {
 		t.Fatalf("a change did not reveal the readouts: %q", tt.Texts())
 	}

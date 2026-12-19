@@ -12,12 +12,21 @@ import (
 )
 
 func (a *App) view() {
-	if a.renderTick == nil {
+	// Each window's view makes its own ticks: a signal belongs to the window
+	// that made it, and a second Tester on the same app needs its own.
+	if a.renderTick == nil || a.renderTickOwner != ui.Current() {
 		a.renderTick = ui.NewSignal(0)
+		a.renderTickOwner = ui.Current()
+		a.frameLoop = nil
 	}
 	// Controls inside internal/components edit the app's plain fields and call
 	// components.Touch to ask for a frame; this is that hook.
 	components.Touch = a.refresh
+	components.Press = func(down bool) {
+		a.viewMu.Lock()
+		a.pointerDown = down
+		a.viewMu.Unlock()
+	}
 	// The theme is the window's, not the tree's: setting it inside the Dynamic
 	// below would write a value the tree reads, and remake it forever.
 	c := ui.Current()
@@ -33,14 +42,12 @@ func (a *App) view() {
 	// tree while the app's own state stays where it was.
 	// A refresh asked for outside a frame (a Tester has no window to post to)
 	// is applied here, before the tree that reads the tick is made.
-	a.viewMu.Lock()
-	pending := a.refreshPending
-	a.refreshPending = false
-	a.viewMu.Unlock()
-	if pending {
-		a.renderTick.Update(func(v int) int { return v + 1 })
-	}
 	ui.Dynamic(func() {
+		// What workers handed over runs here, on the thread making the tree,
+		// before it reads the model: this is the window thread a Tester
+		// otherwise lacks.
+		a.drainModel()
+		a.applyTick()
 		a.renderTick.Get()
 		a.viewMu.Lock()
 		a.buildingView = true
@@ -57,6 +64,17 @@ func (a *App) view() {
 		}()
 		a.viewBody()
 	})
+	// One frame loop for the window's life. It runs on the thread making the
+	// frame, which is where a refresh asked for from a worker is applied and
+	// where the worker's result is applied.
+	if a.frameLoop == nil {
+		a.frameLoop = ui.OnFrame(func(ui.Frame) bool {
+			// Frames after the first: a request wakes the Dynamic above, which
+			// applies it and makes the tree.
+			a.applyTick()
+			return true
+		})
+	}
 }
 
 func (a *App) viewBody() {

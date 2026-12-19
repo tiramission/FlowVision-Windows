@@ -274,6 +274,17 @@ func viewerCanvasMetrics(w, h float32, immersive, info bool) (float32, float32) 
 	return w, h
 }
 
+// viewContext returns the window's context, or nil outside a view or a frame:
+// a test that drives a gesture directly has none.
+func viewContext() (c *ui.Context) {
+	defer func() {
+		if recover() != nil {
+			c = nil
+		}
+	}()
+	return ui.Current()
+}
+
 // viewSize reports the current window's size when a view is being made.
 func viewSize() (ui.Size, bool) {
 	var sz ui.Size
@@ -1004,6 +1015,19 @@ func (a *App) beginViewerHold(button int, x, y float32, at time.Time) {
 	a.viewer.HoldAt = at
 	a.viewer.HoldX = x
 	a.viewer.HoldY = y
+	// The gesture fires once the delay has passed. A timer asks for the frame
+	// that shows it; the canvas also checks on every build, which covers a
+	// caller that started the hold outside a window.
+	if c := viewContext(); c != nil {
+		if delay := viewerHoldDelay - c.Now().Sub(at); delay > 0 {
+			c.After(delay, func() {
+				if a.viewer.HoldActive {
+					a.finishViewerHold()
+					a.refresh()
+				}
+			})
+		}
+	}
 }
 
 func (a *App) moveViewerHold(x, y float32) {
@@ -1033,13 +1057,16 @@ func (a *App) endViewerHold(button int, canceled bool) {
 // to 100% on the primary button, and a fit-and-center reset on the secondary
 // button. If the image already displays at 100% or more, the primary gesture
 // does nothing. The secondary gesture ignores the pointer position entirely.
-func (a *App) finishViewerHold(w, h float32) {
-	c := ui.Current()
+func (a *App) finishViewerHold() {
 	if !a.viewer.HoldActive {
 		return
 	}
-	elapsed := c.Now().Sub(a.viewer.HoldAt)
-	if elapsed < viewerHoldDelay {
+	w, h := a.viewerCanvasSize()
+	now := time.Now()
+	if c := viewContext(); c != nil {
+		now = c.Now()
+	}
+	if now.Sub(a.viewer.HoldAt) < viewerHoldDelay {
 		return
 	}
 	button, x, y := a.viewer.HoldButton, a.viewer.HoldX, a.viewer.HoldY
@@ -1180,6 +1207,11 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 	}
 	ui.Box().Style(s.Grow(1), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
 		canvasW, canvasH := a.viewerCanvasSize()
+		// A hold started before this build and past its delay fires here, which
+		// is what shows the gesture on the frame that follows the press.
+		if a.viewer.HoldActive {
+			a.finishViewerHold()
+		}
 		box := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Focusable().Label("媒体查看器")
 		if a.viewerImmersive() && !a.viewer.CursorVisible {
 			box.Style(s.Cursor(s.CursorNone))
@@ -1303,14 +1335,7 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 			case ui.PointerPress:
 				a.showViewerCursor()
 				a.beginViewerHold(ev.Button, ev.X, ev.Y, c.Now())
-				if a.viewer.HoldActive {
-					// The hold fires once the delay passes; a move or release
-					// before then cancels it.
-					c.After(viewerHoldDelay, func() {
-						a.finishViewerHold(canvasW, canvasH)
-						a.refresh()
-					})
-				}
+				// beginViewerHold arms the timer that fires the gesture.
 			case ui.PointerRelease:
 				a.endViewerHold(ev.Button, false)
 			}

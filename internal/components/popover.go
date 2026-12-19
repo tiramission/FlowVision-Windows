@@ -34,6 +34,12 @@ func Popover(anchor ui.Element, open *bool, build func(panel ui.Element)) {
 // Dialog shows a modal panel over the dimmed window while *open is true.
 // The panel dismisses itself by writing false back to the flag.
 func Dialog(open *bool, build func(panel ui.Element)) {
+	DialogOnClose(open, nil, build)
+}
+
+// DialogOnClose is Dialog that calls closed when the dialog closes itself, as
+// Escape or a press outside does, before the app's flag is written.
+func DialogOnClose(open *bool, closed func(), build func(panel ui.Element)) {
 	if open == nil {
 		return
 	}
@@ -41,6 +47,19 @@ func Dialog(open *bool, build func(panel ui.Element)) {
 	ui.Dialog(sig, func(panel ui.Element) {
 		if build != nil {
 			build(panel)
+		}
+	})
+	// The dialog sets the signal false when Escape or a press outside closes
+	// it; the app's flag follows, so its own check for "closed" sees it. A
+	// Watch rather than a read: the close happens in a handler, after this
+	// build.
+	ui.Watch(sig.Get, func(v, _ bool) {
+		if *open != v {
+			*open = v
+			if !v && closed != nil {
+				closed()
+			}
+			Touch()
 		}
 	})
 }

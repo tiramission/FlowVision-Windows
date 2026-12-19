@@ -446,6 +446,22 @@ type App struct {
 	viewMu         sync.Mutex
 	buildingView   bool
 	refreshPending bool
+	modelMu        sync.Mutex
+	modelQueue     []func()
+
+	// tickPending records a refresh asked for between frames, where a Tester
+	// has no window thread to post the write to.
+	tickPending bool
+	// inWorker says a background read is applying its result.
+	inWorker bool
+	// frameLoop applies a pending refresh on the frame's thread.
+	frameLoop *ui.FrameLoop
+	// renderTickOwner is the window the tick belongs to: a second window on the
+	// same app makes its own.
+	renderTickOwner *ui.Context
+	// pointerDown says a press is in progress: the tree is not remade until it
+	// lifts, so the control that captured the pointer keeps it.
+	pointerDown bool
 	lastGridActivity time.Time
 	// Background fill of the active folder. It is bound to (tab, Gen), so a
 	// tab switch or a new listing drops whatever is still queued.
@@ -633,7 +649,34 @@ func (a *App) refresh() {
 		a.win.Update(func() { a.renderTick.Update(func(v int) int { return v + 1 }) })
 		return
 	}
-	a.renderTick.Update(func(v int) int { return v + 1 })
+	// A Tester has no window thread. A request from a handler or a test runs
+	// here and writes the tick at once; one from a worker would make the whole
+	// build happen on that worker, so it is recorded for the frame instead.
+	// The request is only recorded. Applying it here would run the view's
+	// effect on the calling goroutine — a worker, or the build already
+	// running — so the frame applies it, on the thread that makes the tree.
+	a.viewMu.Lock()
+	// A press in progress holds the tree still: remaking it would drop the
+	// pointer the control captured, and a drag would stop at its first move.
+	if a.pointerDown {
+		a.viewMu.Unlock()
+		return
+	}
+	a.tickPending = true
+	a.viewMu.Unlock()
+}
+
+// applyTick applies a refresh asked for between frames. Only a frame calls it,
+// so the tick is written on the thread that makes the tree.
+func (a *App) applyTick() bool {
+	a.viewMu.Lock()
+	want := a.tickPending
+	a.tickPending = false
+	a.viewMu.Unlock()
+	if want {
+		a.renderTick.Update(func(v int) int { return v + 1 })
+	}
+	return want
 }
 
 // later runs a command after the current build pass, so a menu or a row can
@@ -664,10 +707,42 @@ func (a *App) runPending() {
 
 func (a *App) update(fn func()) {
 	if a.win == nil {
-		fn()
+		// A Tester has no window thread. A result that arrives between frames
+		// runs at once, as it always did; one that arrives while the tree is
+		// being made waits for the next frame, which is what a window's Update
+		// would have made it do.
+		a.viewMu.Lock()
+		building := a.buildingView
+		if !building {
+			a.inWorker = true
+		}
+		a.viewMu.Unlock()
+		if !building {
+			fn()
+			a.viewMu.Lock()
+			a.inWorker = false
+			a.viewMu.Unlock()
+			a.refresh()
+			return
+		}
+		a.modelMu.Lock()
+		a.modelQueue = append(a.modelQueue, fn)
+		a.modelMu.Unlock()
+		a.refresh()
 		return
 	}
 	a.win.Update(fn)
+}
+
+// drainModel runs what workers handed over, on the thread making the frame.
+func (a *App) drainModel() {
+	a.modelMu.Lock()
+	jobs := a.modelQueue
+	a.modelQueue = nil
+	a.modelMu.Unlock()
+	for _, fn := range jobs {
+		fn()
+	}
 }
 
 // loadTab lists a folder in the background and applies the result on the main

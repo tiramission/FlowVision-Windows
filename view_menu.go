@@ -36,6 +36,8 @@ func (a *App) openViewMenu(x, y float32) {
 	if tab := a.tab(); tab != nil {
 		a.viewMenu.fromTab = tab.ID
 	}
+	// The menu is drawn by the next build, so ask for it.
+	a.refresh()
 }
 
 // viewMenuOverlay draws the menu in the window-level overlay, the same

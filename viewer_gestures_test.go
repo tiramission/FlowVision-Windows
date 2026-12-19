@@ -82,7 +82,7 @@ func TestViewerLongPressLeftZoomsAtPointer(t *testing.T) {
 	actual := viewerActualZoom(viewerFitScale(bw, bh, a.viewer.Angle, w, h), 1)
 	wantZoom, wantPanX, wantPanY := viewerZoomAtPoint(a.viewer.Zoom, 0, 0, actual/a.viewer.Zoom, x, y, w, h, viewerFitScale(bw, bh, a.viewer.Angle, w, h), 1)
 	a.beginViewerHold(0, x, y, time.Unix(1_000_000, 0).Add(-viewerHoldDelay))
-	tt.Frame()
+	refreshFrame(a, tt)
 	if a.viewer.HoldActive {
 		t.Fatal("long-press still armed after firing")
 	}
@@ -107,7 +107,7 @@ func TestViewerLongPressLeftStopsAtHundredPercent(t *testing.T) {
 	a.viewer.PanX, a.viewer.PanY = 24, -16
 	before := a.viewer
 	a.beginViewerHold(0, x, y, time.Unix(1_000_000, 0).Add(-viewerHoldDelay))
-	tt.Frame()
+	refreshFrame(a, tt)
 	if a.viewer.Zoom != before.Zoom || a.viewer.PanX != before.PanX || a.viewer.PanY != before.PanY {
 		t.Fatalf("long press at 100%% changed zoom/pan: %.3f %.1f,%.1f",
 			a.viewer.Zoom, a.viewer.PanX, a.viewer.PanY)
@@ -125,7 +125,7 @@ func TestViewerLongPressRightFitsAndCenters(t *testing.T) {
 	// The pointer is deliberately off-center; the right gesture must still
 	// fit the image and center it without anchoring to this position.
 	a.beginViewerHold(1, 12, 13, time.Unix(1_000_000, 0).Add(-viewerHoldDelay))
-	tt.Frame()
+	refreshFrame(a, tt)
 	if a.viewer.Zoom != 1 || a.viewer.Angle != 90 || a.viewer.PanX != 0 || a.viewer.PanY != 0 {
 		t.Fatalf("right hold zoom = %.3f angle = %.1f pan = %.1f,%.1f, want fit and center",
 			a.viewer.Zoom, a.viewer.Angle, a.viewer.PanX, a.viewer.PanY)
@@ -313,7 +313,7 @@ func TestVideoViewerPointerMoveRestoresHiddenCursor(t *testing.T) {
 	}
 	a.viewer.CursorVisible = false
 	a.viewer.CursorUntil = time.Time{}
-	tt.Frame()
+	refreshFrame(a, tt)
 	if tt.Cursor() != s.CursorNone {
 		t.Fatalf("hidden viewer cursor style = %v, want CursorNone", tt.Cursor())
 	}

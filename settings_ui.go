@@ -32,7 +32,7 @@ func (a *App) settingsModal() {
 	}
 	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep a.settingsModalOpen in a *ui.Signal and pass it
 	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	components.Dialog(&a.settingsModalOpen, func(panel ui.Element) {
+	components.DialogOnClose(&a.settingsModalOpen, a.requestSettingsClose, func(panel ui.Element) {
 		// The panel clips its own corners: the settings sidebar paints a
 		// translucent background across its full height, and without a clip of
 		// its own it squared off the dialog's top-left corner.
@@ -56,11 +56,9 @@ func (a *App) settingsModal() {
 		})
 	})
 	// The X button and the modal's own Escape/backdrop handling both close the
-	// element before a callback can intervene. If a draft is pending, reopen the
-	// editor through the confirmation instead of dropping it silently.
-	if !a.settingsModalOpen {
-		a.requestSettingsClose()
-	}
+	// element before a callback can intervene. If a draft is pending, reopen
+	// the editor through the confirmation instead of dropping it silently.
+
 }
 
 func (a *App) settingsDiscardModal() {

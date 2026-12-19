@@ -1,6 +1,8 @@
 package components
 
 import (
+	"sync"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -14,6 +16,24 @@ type SliderOptions struct {
 type SliderControl struct {
 	Control
 	changed bool
+}
+
+// The slider's press lives outside the element: the app's view is remade on
+// every frame, and a slider remade mid-drag would lose the pointer it holds.
+var (
+	sliderMu   sync.Mutex
+	sliderHeld = map[*float64]*ui.Signal[bool]{}
+)
+
+func sliderHeldFor(p *float64) *ui.Signal[bool] {
+	sliderMu.Lock()
+	defer sliderMu.Unlock()
+	if sig, ok := sliderHeld[p]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(false)
+	sliderHeld[p] = sig
+	return sig
 }
 
 // Changed reports a value the user set, once.
@@ -40,6 +60,11 @@ func Slider(value *float64, lo, hi float64, options ...SliderOptions) *SliderCon
 	}
 	sl := ui.SliderBase(sig, lo, hi, opt).Style(s.Height(t.Space(4)))
 	ctrl := &SliderControl{}
+	sl.OnPress(func(down bool) {
+		if Press != nil {
+			Press(down)
+		}
+	})
 	sl.OnChange(func() {
 		CommitFloat(value, sig)
 		ctrl.changed = true

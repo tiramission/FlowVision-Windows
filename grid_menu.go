@@ -81,6 +81,8 @@ func (a *App) openGridMenu(x, y float32, keyboard bool) {
 	if tab := a.tab(); tab != nil {
 		a.gridMenuTabID = tab.ID
 	}
+	// The menu is drawn by the next build, so ask for it.
+	a.refresh()
 }
 
 // gridMenuOverlay draws the menu in the window-level overlay. Anchoring it

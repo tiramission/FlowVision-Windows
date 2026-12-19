@@ -14,6 +14,8 @@ import (
 // makes through refresh; these tests write fields directly and then step.
 func refreshFrame(a *App, tt *ui.Tester) {
 	a.refresh()
+	// The request is applied between frames and the tree is made with it, so
+	// one step draws what the change asks for.
 	tt.Frame()
 }
 
@@ -867,7 +869,7 @@ func TestSettingsEscapeKeepsDraft(t *testing.T) {
 	tt := ui.NewTester(a.view, 1200, 900)
 	tt.Frame()
 	a.draft.ShowHidden = !a.settings.ShowHidden
-	tt.Frame()
+	refreshFrame(a, tt)
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	if !a.showSettings || !a.settingsConfirm || !a.settingsModalOpen {
