@@ -44,7 +44,22 @@ func DialogOnClose(open *bool, closed func(), build func(panel ui.Element)) {
 	if open == nil {
 		return
 	}
-	sig := BindBool(open)
+	DialogSignal(BindBool(open), func() {
+		*open = false
+		if closed != nil {
+			closed()
+		}
+		Touch()
+	}, build)
+}
+
+// DialogSignal is Dialog with the open state as a signal the caller owns: the
+// panel is built whenever the dialog opens, and a dismissal (Escape or a press
+// outside) writes the signal false, then runs closed.
+func DialogSignal(sig *ui.Signal[bool], closed func(), build func(panel ui.Element)) {
+	if sig == nil {
+		return
+	}
 	// DialogBase rather than Dialog: the theme's dialog caps its panel at a
 	// fixed width, which clipped wide panels such as the settings surface.
 	ui.DialogBase(sig, func(backdrop, panel ui.Element) {
@@ -64,21 +79,14 @@ func DialogOnClose(open *bool, closed func(), build func(panel ui.Element)) {
 		}
 	})
 	// The dialog sets the signal false when Escape or a press outside closes
-	// it; the app's flag follows, so its own check for "closed" sees it. A
-	// Watch rather than a read: the close happens in a handler, after this
-	// build.
-	// The app's flag is the truth until the dialog closes itself: only then is
-	// the signal ahead of it. A rebuild makes a new Watch whose first value is
-	// the signal's current one, which must not overwrite a flag the app set
-	// afterwards, so the write is one-way from the close.
-	ui.Watch(sig.Get, func(v, prev bool) {
-		if v == prev || v {
-			return
-		}
-		*open = false
-		if closed != nil {
+	// it; closed runs there, after the close, and whatever it does (clearing
+	// the flag) is the caller's.
+	if closed != nil {
+		ui.Watch(sig.Get, func(v, prev bool) {
+			if v == prev || v {
+				return
+			}
 			closed()
-		}
-		Touch()
-	})
+		})
+	}
 }

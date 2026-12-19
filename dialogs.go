@@ -9,20 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (a *App) overlays() {
-	a.settingsModal()
-	a.settingsDiscardModal()
-	a.renameModal()
-	a.newFolderModal()
-	a.deleteModal()
-	a.errorModal()
-	a.helpModal()
-	a.aboutModal()
-	a.updateModal()
-	a.remoteDialog()
-	a.viewerOverlay()
-}
-
 func dialogHeader(icon *ui.SVG, title, subtitle string) {
 	ui.Row().Style(s.Gap(11)).Children(func() {
 		// TODO(mygo 1.0): .Background(s.Palette.Accent.Alpha(.13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
@@ -49,13 +35,8 @@ func themeName(v string) string {
 }
 
 func (a *App) renameModal() {
-	if !a.renameOpen {
-		return
-	}
-
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep a.renameOpen in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	components.Dialog(&a.renameOpen, func(panel ui.Element) {
+	sig := a.dialogSignal(&a.renameOpen)
+	components.DialogSignal(sig, nil, func(panel ui.Element) {
 		ui.Column().Style(s.Width(430), s.Gap(11)).Children(func() {
 			dialogHeader(lucide.Pencil(), "重命名", "只修改名称，扩展名保持不变")
 			if a.renameTarget != nil {
@@ -67,14 +48,14 @@ func (a *App) renameModal() {
 			field.OnSubmit(func() {
 				a.later(a.commitRename)
 			})
-			if a.renameErr != "" {
-				components.Text(a.renameErr).FontSize(11).TextColor(s.Palette.Danger)
-			}
+			ui.Show(a.memo(func() bool { return a.renameErr != "" }), func() {
+				components.Text(a.memo(func() string { return a.renameErr })).FontSize(11).TextColor(s.Palette.Danger)
+			})
 			components.Text("扩展名不能修改。").FontSize(11).TextColor(s.Palette.TextMuted)
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				// TODO(mygo 1.0): this handler changes a.renameOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				components.Button("取消", components.ButtonSecondary).OnClick(func() {
 					a.renameOpen = false
+					a.refresh()
 				})
 				components.Button("重命名", components.ButtonPrimary).OnClick(func() {
 					a.later(a.commitRename)
@@ -85,13 +66,8 @@ func (a *App) renameModal() {
 }
 
 func (a *App) newFolderModal() {
-	if !a.newFolderOpen {
-		return
-	}
-
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep a.newFolderOpen in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	components.Dialog(&a.newFolderOpen, func(panel ui.Element) {
+	sig := a.dialogSignal(&a.newFolderOpen)
+	components.DialogSignal(sig, nil, func(panel ui.Element) {
 		ui.Column().Style(s.Width(410), s.Gap(11)).Children(func() {
 			dialogHeader(lucide.FolderPlus(), "新建文件夹", "在当前文件夹中创建")
 			field := components.TextBox(&a.newFolderDraft, components.TextBoxOptions{})
@@ -100,14 +76,14 @@ func (a *App) newFolderModal() {
 			field.OnSubmit(func() {
 				a.later(a.commitNewFolder)
 			})
-			if a.newFolderErr != "" {
-				components.Text(a.newFolderErr).FontSize(11).TextColor(s.Palette.Danger)
-			}
+			ui.Show(a.memo(func() bool { return a.newFolderErr != "" }), func() {
+				components.Text(a.memo(func() string { return a.newFolderErr })).FontSize(11).TextColor(s.Palette.Danger)
+			})
 			components.Text("将在当前文件夹中创建。").FontSize(11).TextColor(s.Palette.TextMuted)
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				// TODO(mygo 1.0): this handler changes a.newFolderOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				components.Button("取消", components.ButtonSecondary).OnClick(func() {
 					a.newFolderOpen = false
+					a.refresh()
 				})
 				components.Button("创建", components.ButtonPrimary).OnClick(func() {
 					a.later(a.commitNewFolder)
@@ -118,17 +94,12 @@ func (a *App) newFolderModal() {
 }
 
 func (a *App) deleteModal() {
-	if !a.confirmDeleteOpen {
-		return
-	}
-
-	n := 0
-	if t := a.tab(); t != nil {
-		n = len(t.Selected)
-	}
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep a.confirmDeleteOpen in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	components.Dialog(&a.confirmDeleteOpen, func(panel ui.Element) {
+	sig := a.dialogSignal(&a.confirmDeleteOpen)
+	components.DialogSignal(sig, nil, func(panel ui.Element) {
+		n := 0
+		if t := a.tab(); t != nil {
+			n = len(t.Selected)
+		}
 		ui.Column().Style(s.Width(450), s.Gap(11)).Children(func() {
 			title := "移到回收站？"
 			detail := "可从 Windows 回收站恢复。"
@@ -140,9 +111,9 @@ func (a *App) deleteModal() {
 			dialogHeader(icon, title, detail)
 			components.Text(fmt.Sprintf("将处理 %d 项。", n)).FontSize(12).TextColor(s.Palette.TextMuted)
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				// TODO(mygo 1.0): this handler changes a.confirmDeleteOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				components.Button("取消", components.ButtonSecondary).OnClick(func() {
 					a.confirmDeleteOpen = false
+					a.refresh()
 				})
 				label := "移到回收站"
 				if a.confirmPermanent {
@@ -161,41 +132,45 @@ func (a *App) deleteModal() {
 }
 
 func (a *App) errorModal() {
-	if a.errorMsg == "" {
-		return
+	// The dialog has no flag of its own: a message opens it and dismissing
+	// clears the message.
+	if a.errorSig == nil {
+		a.errorSig = ui.NewSignal(false)
 	}
-
-	open := true
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep open in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	components.Dialog(&open, func(panel ui.Element) {
+	sig := a.errorSig
+	ui.Watch(a.memo(func() bool { return a.errorMsg != "" }).Get, func(v, _ bool) {
+		if sig.Peek() != v {
+			sig.Set(v)
+		}
+	})
+	ui.Watch(sig.Get, func(v, prev bool) {
+		if v == prev || v {
+			return
+		}
+		if a.errorMsg != "" {
+			a.errorMsg = ""
+			a.refresh()
+		}
+	})
+	components.DialogSignal(sig, nil, func(panel ui.Element) {
 		ui.Column().Style(s.Width(470), s.Gap(11)).Children(func() {
 			dialogHeader(lucide.CircleAlert(), "操作未完成", "")
-			components.Text(a.errorMsg).FontSize(12).TextColor(s.Palette.TextMuted)
+			components.Text(a.memo(func() string { return a.errorMsg })).FontSize(12).TextColor(s.Palette.TextMuted)
 			ui.Row().Style(s.Justify(s.End)).Children(func() {
-				// TODO(mygo 1.0): this handler changes a.errorMsg, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				components.Button("好", components.ButtonPrimary).OnClick(func() {
 					a.errorMsg = ""
+					a.refresh()
 				})
 			})
 		})
 	})
-	if !open {
-		a.errorMsg = ""
-	}
 }
 
 func (a *App) aboutModal() {
-	if !a.showAbout {
-		return
-	}
-
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep a.showAbout in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	components.Dialog(&a.showAbout, func(panel ui.Element) {
+	sig := a.dialogSignal(&a.showAbout)
+	components.DialogSignal(sig, nil, func(panel ui.Element) {
 		ui.Column().Style(s.Width(450), s.Gap(11)).Children(func() {
 			ui.Row().Style(s.Gap(12)).Children(func() {
-				// TODO(mygo 1.0): .Background(s.Palette.Accent.Alpha(.13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Box().Style(s.Width(42), s.Height(42), s.Radius(12), s.Background(s.Palette.Accent.Alpha(.13)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					components.Icon(lucide.Aperture()).Style(s.Width(24), s.Height(24), s.TextColor(s.Palette.Accent))
 				})
@@ -217,9 +192,9 @@ func (a *App) aboutModal() {
 				components.Button("检查更新", components.ButtonSecondary).OnClick(func() {
 					a.checkForUpdates()
 				})
-				// TODO(mygo 1.0): this handler changes a.showAbout, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				components.Button("关闭", components.ButtonPrimary).OnClick(func() {
 					a.showAbout = false
+					a.refresh()
 				})
 			})
 		})

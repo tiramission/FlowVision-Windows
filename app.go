@@ -251,6 +251,9 @@ type Viewer struct {
 // main thread, or through Window.Update from a goroutine.
 type App struct {
 	win *mygo.Window
+	// errorSig is the open state of the error dialog: any message opens it,
+	// and dismissing it clears the message.
+	errorSig *ui.Signal[bool]
 	// viewRev is the view's revision signal: refresh() bumps it, and the
 	// memos the built view binds to recompute from the app's fields; only the
 	// values that changed wake their bindings.
@@ -670,6 +673,9 @@ func (a *App) refresh() {
 // view binds to recomputes and wakes its readers only where the value moved.
 func (a *App) bumpView() {
 	if a.viewRev != nil {
+		// Fields the app changed itself reach the signals bound to them first,
+		// so the widgets follow before the view's memos read them.
+		components.SyncFields()
 		a.viewRev.Update(func(v int) int { return v + 1 })
 	}
 }

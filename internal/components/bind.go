@@ -109,6 +109,37 @@ func CommitFloat(p *float64, sig *ui.Signal[float64]) {
 	Touch()
 }
 
+// SyncFields copies a field the app changed itself into the signal bound to
+// it: opening a dialog with a draft, or filling a form, reaches the widgets
+// bound to those fields. A signal the widget wrote already matches its field
+// (Commit copied it), so this only pushes what the app set.
+func SyncFields() {
+	bridgeMu.Lock()
+	for p, sig := range boolSignals {
+		if p != nil && sig.Peek() != *p {
+			sig.Set(*p)
+		}
+	}
+	for p, sig := range stringSignals {
+		if p != nil && sig.Peek() != *p {
+			sig.Set(*p)
+		}
+	}
+	for p, sig := range floatSignals {
+		if p != nil && sig.Peek() != *p {
+			sig.Set(*p)
+		}
+	}
+	bridgeMu.Unlock()
+	intMu.Lock()
+	for p, sig := range intSignals {
+		if p != nil && sig.Peek() != *p {
+			sig.Set(*p)
+		}
+	}
+	intMu.Unlock()
+}
+
 // forgetBridges drops every signal, for tests that reuse addresses.
 func forgetBridges() {
 	bridgeMu.Lock()

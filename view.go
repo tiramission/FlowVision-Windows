@@ -83,6 +83,23 @@ func (a *App) legacy(build func()) {
 	ui.DynamicOn(func() int { return a.viewRev.Get() }, func(int) { build() })
 }
 
+// dialogSignal returns the signal for a dialog's open field. The field stays
+// the app's truth: refresh copies it into the signal, and a dismissal (Escape,
+// a press outside), which writes the signal false, copies it back.
+func (a *App) dialogSignal(p *bool) *ui.Signal[bool] {
+	sig := components.BindBool(p)
+	ui.Watch(sig.Get, func(v, prev bool) {
+		if v == prev || v {
+			return
+		}
+		if *p {
+			*p = false
+			a.refresh()
+		}
+	})
+	return sig
+}
+
 // memo derives a value from the app's fields, recomputed when refresh() bumps
 // viewRev; its readers wake only when the value changed.
 func (a *App) memo[T comparable](fn func() T) *ui.Memo[T] {
@@ -131,13 +148,24 @@ func (a *App) shell() {
 		a.shellHairlines()
 	})
 	a.selectionBar()
-	// The menus and dialogs are still rebuilt per revision.
+	// Dialogs bound to signals of their own.
+	a.renameModal()
+	a.newFolderModal()
+	a.deleteModal()
+	a.errorModal()
+	a.aboutModal()
+	// The settings, help, update and remote dialogs, and the menus, still
+	// rebuild per revision while they are open.
 	a.legacy(func() {
 		a.gridMenuOverlay()
 		a.viewMenuOverlay()
 		a.selectMenuOverlay()
 		a.tasksOverlay()
-		a.overlays()
+		a.settingsModal()
+		a.settingsDiscardModal()
+		a.helpModal()
+		a.updateModal()
+		a.remoteDialog()
 	})
 	a.runPending()
 }
