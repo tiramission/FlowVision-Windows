@@ -185,6 +185,13 @@ func TestTaskChipAndPanel(t *testing.T) {
 		t.Fatalf("status bar shows a task chip without tasks: %q", tt.Texts())
 	}
 
+	// The fill task belongs to the folder being filled, and to a fill that is
+	// running: pumpThumbPrefetch drops a fill row when there is no cache to
+	// write or the folder is not the one it is working on.
+	thumbDir = t.TempDir()
+	a.thumbQueue = newThumbQueue()
+	a.thumbOnce.Do(func() {})
+	a.prefetchTab, a.prefetchGen = a.tab(), a.tab().Gen
 	task := a.startTask(taskKindFill, "补载缩略图", "照片", 100, func() {})
 	task.Started = task.Started.Add(-2 * time.Second)
 	a.setTaskProgress(task.ID, 40, 100)
@@ -197,7 +204,7 @@ func TestTaskChipAndPanel(t *testing.T) {
 	}
 
 	a.tasksOpen = true
-	tt.Frame()
+	refreshFrame(a, tt)
 	if !tt.HasText("后台任务") || !tt.HasText("取消") {
 		t.Fatalf("task panel did not open: %q", tt.Texts())
 	}
@@ -222,6 +229,13 @@ func TestTaskChipGoesQuietWhenWorkStops(t *testing.T) {
 	tab.All, tab.Items = nil, nil
 	a.viewer = Viewer{}
 
+	// The fill task belongs to the folder being filled, and to a fill that is
+	// running: pumpThumbPrefetch drops a fill row when there is no cache to
+	// write or the folder is not the one it is working on.
+	thumbDir = t.TempDir()
+	a.thumbQueue = newThumbQueue()
+	a.thumbOnce.Do(func() {})
+	a.prefetchTab, a.prefetchGen = a.tab(), a.tab().Gen
 	task := a.startTask(taskKindFill, "补载缩略图", "照片", 100, func() {})
 	task.Started = task.Started.Add(-2 * time.Second)
 	a.setTaskProgress(task.ID, 40, 100)
@@ -235,7 +249,7 @@ func TestTaskChipGoesQuietWhenWorkStops(t *testing.T) {
 	// Finishing leaves the row in the panel's linger window; the bar keeps a
 	// chip, but a quiet one that describes the folder instead of the task.
 	a.finishTask(task.ID)
-	tt.Frame()
+	refreshFrame(a, tt)
 	if tt.HasText("补载 40%") {
 		t.Fatalf("the bar kept a finished task's progress: %q", tt.Texts())
 	}

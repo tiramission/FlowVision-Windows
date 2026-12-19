@@ -8,6 +8,7 @@ import (
 
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -245,161 +246,128 @@ func (a *App) disconnectRemoteShare(share remoteShare) {
 }
 
 // sidebarRemoteRow is one saved connection.
-func (a *App) sidebarRemoteRow(c *ui.Context, share remoteShare) {
-	th := c.Theme()
-	root := remoteRoot(share)
-	active := false
-	if t := a.tab(); t != nil {
-		active = strings.EqualFold(remoteShareKey(t.Path), remoteShareKey(root))
-	}
-	// The row shows the alias when there is one and the address otherwise; the
-	// tooltip always carries the address, so a short name never hides where it
-	// actually points.
-	name := remoteAlias(share)
-	tooltip := root + "\n远程位置（只读）"
-	if name == "" {
-		name = strings.TrimPrefix(strings.TrimPrefix(root, remoteSMB+"://"), remoteWebDAV+"://")
-	} else {
-		tooltip = name + "\n" + root + "\n远程位置（只读）"
-	}
-	row := components.SidebarItemWithLeading(c, name, active, func(c *ui.Context, size float32) {
-		color := th.TextMuted.Alpha(.9)
-		if active {
-			color = th.Accent
-		}
-		components.Icon(c, remoteProtocolIcon(share.Protocol)).Size(size, size).TextColor(color)
-	})
-	row.Key(root).Tooltip(tooltip)
-	if row.Clicked() {
-		a.goTo(root, true)
-	}
-	components.ContextMenu(c, row, func(m *components.Menu) {
-		if m.Item("打开").Chosen() {
-			a.later(func() { a.goTo(root, true) })
-		}
-		if m.Item("编辑连接…").Chosen() {
-			a.later(func() { a.editRemoteShare(share) })
-		}
-		if m.Item("断开连接").Chosen() {
-			a.later(func() { a.disconnectRemoteShare(share) })
-		}
-		if m.Item("移除").Chosen() {
-			a.later(func() { a.removeRemoteShare(share) })
-		}
+
+// remoteDialog is the add/edit connection dialog.
+func (a *App) remoteDialog() {
+	sig := a.openSignal(&a.remoteDialogOpen)
+	components.DialogSignal(sig, nil, func(panel ui.Element) {
+		// The protocol and the HTTPS switch decide which fields exist, so they
+		// key the dialog's body; everything else inside is bound to the draft.
+		ui.DynamicOn(a.memo(func() string {
+			return a.remoteDraft.Protocol + "|" + fmt.Sprint(a.remoteDraft.Secure)
+		}).Get, func(string) {
+			// Runs before any field is built, so the port it shows is the one
+			// the current protocol implies.
+			a.syncPortToProtocol()
+			a.remoteDialogBody(a.remoteDraft.Protocol)
+		})
 	})
 }
 
-// remoteDialog is the add/edit connection dialog.
-func (a *App) remoteDialog(c *ui.Context) {
-	if !a.remoteDialogOpen {
-		return
-	}
-	th := c.Theme()
+func (a *App) remoteDialogBody(protocol string) {
 	title := "添加远程位置"
 	if a.remoteEditing {
 		title = "编辑远程位置"
 	}
-	ui.Modal(c, &a.remoteDialogOpen, func() {
-		// Runs before any field is built, so the port it shows is the one the
-		// current protocol implies.
-		a.syncPortToProtocol()
-		ui.Column(c).Width(480).Gap(11).Children(func() {
-			dialogHeader(c, lucide.Network(), title, "连接只在应用内建立；远程位置为只读")
+	ui.Column().Style(s.Width(480), s.Gap(11)).Children(func() {
+		dialogHeader(lucide.Network(), title, "连接只在应用内建立；远程位置为只读")
 
-			ui.Row(c).Gap(6).Children(func() {
-				for _, protocol := range []struct {
-					id    string
-					label string
-				}{{remoteSMB, "SMB"}, {remoteWebDAV, "WebDAV"}} {
-					protocol := protocol
-					variant := components.ButtonOutline
-					if a.remoteDraft.Protocol == protocol.id {
-						variant = components.ButtonPrimary
-					}
-					if components.Button(c, protocol.label, variant).Clicked() {
-						if a.remoteDraft.Protocol != protocol.id {
-							a.remoteDraft.Protocol = protocol.id
-							a.refresh()
-						}
-					}
+		ui.Row().Style(s.Gap(6)).Children(func() {
+			for _, choice := range []struct {
+				id    string
+				label string
+			}{{remoteSMB, "SMB"}, {remoteWebDAV, "WebDAV"}} {
+				choice := choice
+				variant := components.ButtonOutline
+				if protocol == choice.id {
+					variant = components.ButtonPrimary
 				}
-			})
-
-			host := components.TextBox(c, &a.remoteDraft.Host, components.TextBoxOptions{}).AutoFocus()
-			host.Label("主机").Placeholder("主机名或 IP，例如 nas 或 192.168.1.10")
-
-			ui.Row(c).Gap(8).FillWidth().Children(func() {
-				components.NumberInput(c, &a.remotePortDraft, 1, 65535, 1).Label("端口").Width(120)
-				user := components.TextBox(c, &a.remoteDraft.User, components.TextBoxOptions{}).Grow(1).MinWidth(0)
-				user.Label("用户名").Placeholder("用户名（留空为匿名／当前会话）")
-			})
-
-			if a.remoteDraft.Protocol == remoteSMB {
-				share := components.TextBox(c, &a.remoteDraft.Share, components.TextBoxOptions{})
-				share.Label("共享名").Placeholder("共享名，例如 photos")
-			} else {
-				base := components.TextBox(c, &a.remoteDraft.Base, components.TextBoxOptions{})
-				base.Label("路径").Placeholder("路径（可选），例如 dav/photos")
-			}
-
-			// The alias is what the sidebar and breadcrumb show; the address
-			// stays available on hover and in the dialog, so a long share does
-			// not have to be read every time.
-			name := components.TextBox(c, &a.remoteDraft.Name, components.TextBoxOptions{})
-			name.Label("别名").Placeholder("别名（可选），例如 家里照片")
-
-			pass := components.TextBox(c, &a.remotePass, components.TextBoxOptions{}).Password()
-			pass.Label("密码")
-			if a.remoteEditing {
-				pass.Placeholder("留空表示沿用已保存的密码")
-			} else {
-				pass.Placeholder("密码")
-			}
-
-			ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-				components.Switch(c, &a.remoteDraft.SavePass, "记住密码", components.SwitchOptions{Compact: true})
-				ui.Spacer(c)
-				components.Text(c, "DPAPI 加密后存在本机，仅此账号可解").FontSize(10).TextColor(th.TextMuted).SingleLine()
-			})
-			if a.remoteDraft.Protocol == remoteWebDAV {
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					components.Switch(c, &a.remoteDraft.Secure, "使用 HTTPS", components.SwitchOptions{Compact: true})
-					ui.Spacer(c)
-					components.Text(c, "群晖等 NAS 的 WebDAV 常是 http，按实际端口选").
-						FontSize(10).TextColor(th.TextMuted).SingleLine()
-				})
-				// One switch, not a policy picker: a NAS certificate can be
-				// self-signed, expired or issued for another name, and all of
-				// those need the same thing. The warning is inline because the
-				// consequence is not obvious from the label alone.
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					components.Switch(c, &a.remoteDraft.SkipVerify, "跳过证书验证", components.SwitchOptions{Compact: true})
-					ui.Spacer(c)
-					if a.remoteDraft.SkipVerify {
-						components.Text(c, "不校验证书，容易被中间人冒充").FontSize(10).
-							TextColor(th.Danger).SingleLine()
-					} else {
-						components.Text(c, "证书自签名或已过期时打开").FontSize(10).
-							TextColor(th.TextMuted).SingleLine()
+				components.Button(choice.label, variant).OnClick(func() {
+					if a.remoteDraft.Protocol != choice.id {
+						a.remoteDraft.Protocol = choice.id
+						a.refresh()
 					}
 				})
 			}
+		})
 
-			if a.remoteErr != "" {
-				components.Text(c, a.remoteErr).FontSize(11).TextColor(th.Danger)
-			}
-			if a.remoteBusy {
-				components.Text(c, "正在连接…").FontSize(11).TextColor(th.TextMuted)
-			}
+		host := components.TextBox(&a.remoteDraft.Host, components.TextBoxOptions{}).AutoFocus()
+		host.Label("主机").Placeholder("主机名或 IP，例如 nas 或 192.168.1.10")
 
-			ui.Row(c).Gap(8).Justify(ui.End).Children(func() {
-				if components.Button(c, "取消", components.ButtonSecondary).Clicked() {
-					a.remoteDialogOpen = false
-					a.remoteEditID = ""
+		ui.Row().Style(s.Gap(8), s.Width(s.Fill)).Children(func() {
+			// Wide enough for five digits beside the stepper: 65535 was
+			// being cut to its first two digits.
+			components.NumberInput(&a.remotePortDraft, 1, 65535, 1).Label("端口").Width(152)
+			user := components.TextBox(&a.remoteDraft.User, components.TextBoxOptions{}).Style(s.Grow(1), s.MinWidth(0))
+			user.Label("用户名").Placeholder("用户名（留空为匿名／当前会话）")
+		})
+
+		if a.remoteDraft.Protocol == remoteSMB {
+			share := components.TextBox(&a.remoteDraft.Share, components.TextBoxOptions{})
+			share.Label("共享名").Placeholder("共享名，例如 photos")
+		} else {
+			base := components.TextBox(&a.remoteDraft.Base, components.TextBoxOptions{})
+			base.Label("路径").Placeholder("路径（可选），例如 dav/photos")
+		}
+
+		// The alias is what the sidebar and breadcrumb show; the address
+		// stays available on hover and in the dialog, so a long share does
+		// not have to be read every time.
+		name := components.TextBox(&a.remoteDraft.Name, components.TextBoxOptions{})
+		name.Label("别名").Placeholder("别名（可选），例如 家里照片")
+
+		pass := components.TextBox(&a.remotePass, components.TextBoxOptions{}).Password(true)
+		pass.Label("密码")
+		if a.remoteEditing {
+			pass.Placeholder("留空表示沿用已保存的密码")
+		} else {
+			pass.Placeholder("密码")
+		}
+
+		ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+			components.Switch(&a.remoteDraft.SavePass, "记住密码", components.SwitchOptions{Compact: true})
+			ui.Spacer()
+			components.Text("DPAPI 加密后存在本机，仅此账号可解").FontSize(10).TextColor(s.Palette.TextMuted).SingleLine()
+		})
+		if a.remoteDraft.Protocol == remoteWebDAV {
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				components.Switch(&a.remoteDraft.Secure, "使用 HTTPS", components.SwitchOptions{Compact: true})
+				ui.Spacer()
+				components.Text("群晖等 NAS 的 WebDAV 常是 http，按实际端口选").
+					FontSize(10).TextColor(s.Palette.TextMuted).SingleLine()
+			})
+			// One switch, not a policy picker: a NAS certificate can be
+			// self-signed, expired or issued for another name, and all of
+			// those need the same thing. The warning is inline because the
+			// consequence is not obvious from the label alone.
+			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+				components.Switch(&a.remoteDraft.SkipVerify, "跳过证书验证", components.SwitchOptions{Compact: true})
+				ui.Spacer()
+				if a.remoteDraft.SkipVerify {
+					components.Text("不校验证书，容易被中间人冒充").FontSize(10).
+						TextColor(s.Palette.Danger).SingleLine()
+				} else {
+					components.Text("证书自签名或已过期时打开").FontSize(10).
+						TextColor(s.Palette.TextMuted).SingleLine()
 				}
-				if components.Button(c, "连接", components.ButtonPrimary).Clicked() {
-					a.later(a.commitRemoteShare)
-				}
+			})
+		}
+
+		ui.Show(a.memo(func() bool { return a.remoteErr != "" }), func() {
+			components.Text(a.memo(func() string { return a.remoteErr })).FontSize(11).TextColor(s.Palette.Danger)
+		})
+		ui.Show(a.memo(func() bool { return a.remoteBusy }), func() {
+			components.Text("正在连接…").FontSize(11).TextColor(s.Palette.TextMuted)
+		})
+
+		ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
+			components.Button("取消", components.ButtonSecondary).OnClick(func() {
+				a.remoteDialogOpen = false
+				a.remoteEditID = ""
+				a.refresh()
+			})
+			components.Button("连接", components.ButtonPrimary).OnClick(func() {
+				a.later(a.commitRemoteShare)
 			})
 		})
 	})

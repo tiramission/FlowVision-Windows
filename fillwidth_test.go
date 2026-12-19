@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // TestFillWidthFollowsScrolling covers the policy: fills run four wide when the
@@ -18,20 +20,34 @@ func TestFillWidthFollowsScrolling(t *testing.T) {
 	}
 
 	tab := a.tab()
-	tab.Scroll.Y = 0
 	a.noteGridActivity(tab)
 	if got := a.fillWidth(now); got != thumbFillIdle {
 		t.Fatalf("an unchanged offset narrowed the fill to %d", got)
 	}
 
-	tab.Scroll.Y = 480
+	// The offset a scroll state reports is the last frame's, and a folder of
+	// three cards has nowhere to scroll: give the wall enough rows, draw the
+	// frame that moves it, then ask the app what it saw.
+	for i := 0; i < 60; i++ {
+		it := &Item{ID: fmt.Sprintf("pad%d", i), Name: fmt.Sprintf("pad%d.jpg", i), Path: fmt.Sprintf(`C:\pics\pad%d.jpg`, i), Kind: "image", W: 800, H: 600}
+		tab.Items = append(tab.Items, it)
+		tab.All = append(tab.All, it)
+	}
+	tt := ui.NewTester(a.view, 1280, 800)
+	tt.Frame()
+	tab.Scroll.ScrollTo(0, 480)
+	tt.Frame()
+	tt.Frame()
 	a.noteGridActivity(tab)
-	if got := a.fillWidth(now); got != thumbFillBusy {
+	// noteGridActivity stamps the moment it ran, so the checks below measure
+	// from now rather than from the test's start.
+	scrolled := time.Now()
+	if got := a.fillWidth(scrolled); got != thumbFillBusy {
 		t.Fatalf("scrolling left the fill at %d wide, want %d", got, thumbFillBusy)
 	}
 
 	// It widens again once the scroll has settled.
-	later := now.Add(thumbFillBusyWindow + 10*time.Millisecond)
+	later := scrolled.Add(thumbFillBusyWindow + 10*time.Millisecond)
 	if got := a.fillWidth(later); got != thumbFillIdle {
 		t.Fatalf("after settling the fill stayed at %d wide", got)
 	}

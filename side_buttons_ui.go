@@ -3,6 +3,7 @@ package main
 import (
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -50,44 +51,44 @@ func (a *App) clearBinding(target string) {
 	a.refresh()
 }
 
-func (a *App) sideButtonSetting(c *ui.Context) {
+func (a *App) sideButtonSetting() {
+	c := ui.Current()
 	th := c.Theme()
-	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		a.sideDirectionRow(c, "上一张", lucide.ArrowLeft(), "prev", th)
-		a.sideDirectionRow(c, "下一张", lucide.ArrowRight(), "next", th)
-		if a.bindingCaptureNote != "" {
-			components.Text(c, a.bindingCaptureNote).FontSize(10).TextColor(th.Danger)
-		}
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			if components.Button(c, "交换方向", components.ButtonOutline).Clicked() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+		a.sideDirectionRow("上一张", lucide.ArrowLeft(), "prev", th)
+		a.sideDirectionRow("下一张", lucide.ArrowRight(), "next", th)
+		ui.Show(a.memo(func() bool { return a.bindingCaptureNote != "" }), func() {
+			components.Text(a.memo(func() string { return a.bindingCaptureNote })).FontSize(10).TextColor(s.Palette.Danger)
+		})
+		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+			components.Button("交换方向", components.ButtonOutline).OnClick(func() {
 				a.swapSideBindings()
-			}
-			components.Text(c, "侧键只在查看器内生效；点击方框后按下按键即可录制，单击和长按可分别指向上一张或下一张。").
-				FontSize(10.5).TextColor(th.TextMuted).Grow(1)
+			})
+			components.Text("侧键只在查看器内生效；点击方框后按下按键即可录制，单击和长按可分别指向上一张或下一张。").
+				FontSize(10.5).TextColor(s.Palette.TextMuted).Grow(1)
 		})
 	})
 }
 
-func (a *App) sideDirectionRow(c *ui.Context, title string, icon *ui.SVG, prefix string, th *ui.Theme) {
-	ui.Column(c).FillWidth().Padding(8, 10).Radius(10).Gap(7).
-		Background(th.Background.Alpha(.55)).BorderWidth(1).BorderColor(th.Border.Alpha(.55)).Children(func() {
-		ui.Row(c).Gap(8).Children(func() {
-			ui.Box(c).Size(26, 26).Radius(7).Background(th.Accent.Alpha(.1)).Center().Children(func() {
-				components.Icon(c, icon).Size(14, 14).TextColor(th.Accent)
+func (a *App) sideDirectionRow(title string, icon *ui.SVG, prefix string, th *ui.Theme) {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(7), s.Background(th.Background.Alpha(.55)), s.BorderWidth(1), s.BorderColor(th.Border.Alpha(.55))).Children(func() {
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.Box().Style(s.Width(26), s.Height(26), s.Radius(7), s.Background(th.Accent.Alpha(.1)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				components.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(th.Accent))
 			})
-			components.Text(c, title).FontSize(11.5).FontWeight(600).SingleLine()
-			ui.Spacer(c)
-			components.Text(c, "查看器").FontSize(10).TextColor(th.TextMuted)
+			components.Text(title).FontSize(11.5).FontWeight(600).SingleLine()
+			ui.Spacer()
+			components.Text("查看器").FontSize(10).TextColor(th.TextMuted)
 		})
-		ui.Row(c).Gap(8).Wrap().Children(func() {
-			components.Text(c, "单击").FontSize(10).TextColor(th.TextMuted).Width(30)
-			a.sideBindingField(c, title, "单击", prefix+"Click", a.draftBinding(prefix+"Click"), th)
-			components.Text(c, "长按").FontSize(10).TextColor(th.TextMuted).Width(30)
-			a.sideBindingField(c, title, "长按", prefix+"Hold", a.draftBinding(prefix+"Hold"), th)
+		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
+			components.Text("单击").FontSize(10).TextColor(th.TextMuted).Width(30)
+			a.sideBindingField(title, "单击", prefix+"Click", a.draftBinding(prefix+"Click"), th)
+			components.Text("长按").FontSize(10).TextColor(th.TextMuted).Width(30)
+			a.sideBindingField(title, "长按", prefix+"Hold", a.draftBinding(prefix+"Hold"), th)
 			if hold := a.draftBinding(prefix + "Hold"); hold.Key != ui.KeyUnknown {
-				if components.IconButton(c, lucide.X(), "清除"+title+"长按", components.IconButtonPlain).Clicked() {
+				components.IconButton(lucide.X(), "清除"+title+"长按", components.IconButtonPlain).OnClick(func() {
 					a.clearBinding(prefix + "Hold")
-				}
+				})
 			}
 		})
 	})
@@ -107,52 +108,48 @@ func (a *App) draftBinding(target string) SideBinding {
 	return SideBinding{}
 }
 
-func (a *App) sideBindingField(c *ui.Context, title, role, target string, binding SideBinding, th *ui.Theme) {
+func (a *App) sideBindingField(title, role, target string, binding SideBinding, th *ui.Theme) {
 	capturing := a.bindingCapture == target
-	box := ui.Box(c).Key("side-binding-"+target).Width(176).Height(30).Padding(4, 9).Radius(7).
-		Background(th.SurfaceHover.Alpha(.7)).BorderWidth(1).BorderColor(th.Border.Alpha(.7)).
+	box := ui.Box().Key("side-binding-"+target).Style(s.Width(176), s.Height(30), s.Padding(4, 9), s.Radius(7), s.Background(th.SurfaceHover.Alpha(.7)), s.BorderWidth(1), s.BorderColor(th.Border.Alpha(.7))).
 		Focusable().TabStop(false)
 	if capturing {
-		box.BorderColor(th.Accent.Alpha(.7)).Background(th.Accent.Alpha(.08)).AutoFocus()
+		box.Style(s.BorderColor(th.Accent.Alpha(.7)), s.Background(th.Accent.Alpha(.08)))
+		box.AutoFocus()
 	}
-	if box.Clicked() && !capturing {
-		a.beginBindingCapture(target)
-	}
+	box.OnClick(func() {
+		if !capturing {
+			a.beginBindingCapture(target)
+		}
+	})
 	box.Label(title + role + "快捷键")
 	box.Children(func() {
 		label := sideBindingLabel(binding)
 		if capturing {
 			label = "按下快捷键…"
 		}
-		components.Text(c, label).FontSize(10.5).FontWeight(600).SingleLine().Ellipsis("…")
+		components.Text(label).FontSize(10.5).FontWeight(600).SingleLine().Ellipsis("…")
 	})
-	box.HandleInput(func(ev ui.InputEvent) bool {
+	box.OnKey(func(ev ui.KeyEvent) bool {
 		if a.bindingCapture != target {
 			return false
 		}
-		switch ev.Kind {
-		case ui.InputKeyUp:
-			return true
-		case ui.InputKeyDown:
-			if ev.Repeat {
-				return true
-			}
-			if ev.Key == ui.KeyEscape {
-				a.cancelBindingCapture()
-				return true
-			}
-			if ev.Key == ui.KeyTab {
-				return false
-			}
-			if ev.Key == ui.KeyUnknown {
-				a.bindingCaptureNote = "只识别具名按键；按下鼠标侧键或键盘按键。"
-				a.refresh()
-				return true
-			}
-			a.applyBindingCapture(target, SideBinding{Key: ev.Key, Mods: ev.Mods})
+		if ev.Repeat {
 			return true
 		}
-		return false
+		if ev.Key == ui.KeyEscape {
+			a.cancelBindingCapture()
+			return true
+		}
+		if ev.Key == ui.KeyTab {
+			return false
+		}
+		if ev.Key == ui.KeyUnknown {
+			a.bindingCaptureNote = "只识别具名按键；按下鼠标侧键或键盘按键。"
+			a.refresh()
+			return true
+		}
+		a.applyBindingCapture(target, SideBinding{Key: ev.Key, Mods: ev.Mods})
+		return true
 	})
 }
 
@@ -164,8 +161,8 @@ func (a *App) swapSideBindings() {
 	a.refresh()
 }
 
-func settingsIcon(icon *ui.SVG) func(*ui.Context) {
-	return func(c *ui.Context) {
-		components.Icon(c, icon).Size(16, 16).TextColor(c.Theme().TextMuted)
+func settingsIcon(icon *ui.SVG) func() {
+	return func() {
+		components.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.TextMuted))
 	}
 }

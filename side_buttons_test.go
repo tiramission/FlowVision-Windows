@@ -126,9 +126,9 @@ func TestSettingsInlineBindingCapture(t *testing.T) {
 	a.beginBindingCapture("prevClick")
 	tt := ui.NewTester(a.view, 1200, 900)
 	tt.Frame()
-	tt.KeyDown(ui.KeyPageUp)
+	tt.KeyPress(0, ui.KeyPageUp)
 	tt.Frame()
-	tt.KeyUp(ui.KeyPageUp)
+	tt.KeyUp(0, ui.KeyPageUp)
 	tt.Frame()
 	if a.draft.SidePrev.Key != ui.KeyPageUp {
 		t.Fatalf("captured key = %d, want PageUp", a.draft.SidePrev.Key)

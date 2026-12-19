@@ -1,105 +1,209 @@
 package components
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
-// TextBoxOptions configures TextBox and TextBoxBuffer editing behavior and appearance.
+// TextBoxOptions configures TextBox editing behavior and appearance.
 type TextBoxOptions struct {
 	// Multiline accepts line breaks; the default is a single-line input.
 	Multiline bool
-	// ReadOnly allows focus, selection and copying, but not editing. It uses
-	// a muted background and neutral border even when focused.
+	// ReadOnly allows focus, selection and copying, but not editing.
 	ReadOnly bool
 	// LeadingIcon is an optional decorative SVG, for example lucide.Search().
-	// It reserves space on the left and aligns with the first line in multiline
-	// mode. Supply the accessible name with Label. Nil leaves no icon or gap.
 	LeadingIcon *ui.SVG
-	// LeadingText is a non-editable, theme-font prefix inside the field, such as
-	// "R", "#" or "$". It follows LeadingIcon when both are set, reserves measured
-	// space and does not become part of the value, selection or copied text.
-	// Keep it short and single-line; supply the accessible name with Label.
+	// LeadingText is a non-editable prefix inside the field.
 	LeadingText string
 }
 
-// TextBox creates a text input editing *value. Configure mode and read-only
-// state through options, not the returned Element's ReadOnly method, so styling
-// matches behavior. Other MyGo input properties can be chained normally, such as
-// Label, Placeholder, Password (single-line only) and Lines (multiline only).
-// For stable identity, key a parent container rather than this element:
-// interaction styling is resolved during construction.
-func TextBox(c *ui.Context, value *string, options TextBoxOptions) ui.Element {
-	var e ui.Element
-	if options.Multiline {
-		e = ui.TextAreaBase(c, value)
-	} else {
-		e = ui.TextInputBase(c, value)
-	}
-	return styleTextBox(c, e, options)
-}
-
-// TextBoxBuffer creates a text input editing an application-owned buffer.
-// Keep the non-nil buffer across builds; ordinary editing does not materialize
-// the whole document as a string. Options and chained input properties follow
-// TextBox, including its parent-key requirement for stable identity.
-func TextBoxBuffer(c *ui.Context, value *ui.TextBuffer, options TextBoxOptions) ui.Element {
-	var e ui.Element
-	if options.Multiline {
-		e = ui.TextAreaBufferBase(c, value)
-	} else {
-		e = ui.TextInputBufferBase(c, value)
-	}
-	return styleTextBox(c, e, options)
-}
-
-func styleTextBox(c *ui.Context, e ui.Element, options TextBoxOptions) ui.Element {
+// TextBox creates a text input editing *value. Edits are written back to the
+// field and ask for a render.
+func TextBox(value *string, options TextBoxOptions) *TextBoxControl {
+	c := ui.Current()
 	t := c.Theme()
-	if options.Multiline {
-		e.MinHeight(t.Space(20))
-	}
-	e.ReadOnly(options.ReadOnly)
-	background, border := t.Surface, t.Border
-	if options.ReadOnly {
-		background = background.Mix(t.Text, 0.04)
-	}
-	// Let host surfaces and native sidebar materials show through the field.
-	background = background.Alpha(0.5)
-	if !e.IsDisabled() {
-		switch {
-		case e.Focused() && !options.ReadOnly:
-			border = t.Accent
-		case e.Focused() || e.Hovered():
-			border = t.Border.Mix(t.Text, 0.25)
-		}
-	}
-	e.Padding(t.Space(1.5), t.Space(2.5)).Radius(t.Radius).Background(background).Border(1, border)
-	if options.LeadingIcon != nil || options.LeadingText != "" {
-		span := ui.Span{Text: options.LeadingText, Color: t.TextMuted}
-		width, height := c.MeasureText(0, span)
-		left := t.Space(2.5)
+	sig := BindString(value)
+	box := &TextBoxControl{field: value, sig: sig}
+	box.Element = ui.Row().Style(
+		s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(t.Space(1.5)),
+		s.Padding(t.Space(1), t.Space(2.5)), s.Radius(t.Space(1.5)),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+	)
+	box.Element.Children(func() {
 		if options.LeadingIcon != nil {
-			left = t.Space(8)
+			ui.Icon(options.LeadingIcon).Style(s.Width(t.Space(3.5)), s.Height(t.Space(3.5)), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
 		}
-		inset := left
 		if options.LeadingText != "" {
-			inset += width + t.Space(2)
+			ui.Text(options.LeadingText).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		}
-		e.Padding(t.Space(1.5), t.Space(2.5), t.Space(1.5), inset)
-		e.DrawOver(func(p *ui.Painter, r ui.Rect) {
-			if icon := options.LeadingIcon; icon != nil {
-				size := t.Space(4)
-				y := r.Y + (r.H-size)/2
-				if options.Multiline {
-					y = r.Y + 1 + t.Space(1.5)
-				}
-				p.Icon(icon, ui.Rect{X: r.X + t.Space(2.5), Y: y, W: size, H: size}, t.TextMuted)
+		if options.Multiline {
+			area := ui.TextArea(sig)
+			if options.ReadOnly {
+				area.ReadOnly(true)
 			}
-			if options.LeadingText != "" {
-				y := r.Y + (r.H-height)/2
-				if options.Multiline {
-					y = r.Y + 1 + t.Space(1.5)
-				}
-				p.Clip(r, t.Radius, func() { p.RichText(r.X+1+left, y, 0, span) })
+			area.OnChange(func() { CommitString(value, sig) })
+			box.area = area
+			// Style the widget itself, not a copy of its embedded Element: the
+			// copy would be a second handle to the same node and the Ref below
+			// would not reach the editor.
+			area.Style(s.Grow(1), s.MinWidth(0), inputBare(t))
+			box.input = area.Element
+			return
+		}
+		in := ui.TextInput(sig)
+		if options.ReadOnly {
+			in.ReadOnly(true)
+		}
+		in.OnChange(func() { CommitString(value, sig) })
+		in.OnSubmit(func() {
+			CommitString(value, sig)
+			if box.submit != nil {
+				box.submit()
 			}
 		})
+		box.in = in
+		in.Style(s.Grow(1), s.MinWidth(0), inputBare(t))
+		box.input = in.Element
+	})
+	return box
+}
+
+// inputBare strips the widget's own field face: the row around it draws the
+// border, so the editor inside carries no box of its own.
+func inputBare(t *ui.Theme) s.Attr {
+	return s.Of(
+		s.Padding(0), s.MinHeight(t.Space(4)), s.Background(s.Transparent),
+		s.BorderWidth(0), s.Radius(0),
+	)
+}
+
+// TextBoxControl keeps the input so callers can chain input-only setters.
+type TextBoxControl struct {
+	Control
+	field  *string
+	sig    *ui.Signal[string]
+	input  ui.Element
+	in     *ui.TextInputElement
+	area   *ui.TextAreaElement
+	submit func()
+}
+
+// Style styles the row around the field, keeping the TextBoxControl type so
+// the later Ref and Focus reach the input.
+func (b *TextBoxControl) Style(attrs ...s.Attr) *TextBoxControl {
+	b.Control = b.Control.Style(attrs...)
+	return b
+}
+
+// Label names the field for assistive technology.
+func (b *TextBoxControl) Label(v string) *TextBoxControl {
+	if b.input.Valid() {
+		b.input.Label(v)
 	}
-	return dimmed(e)
+	return b
+}
+
+// AutoFocus puts the keyboard in the field as the view first shows it.
+func (b *TextBoxControl) AutoFocus() *TextBoxControl {
+	if b.input.Valid() {
+		b.input.AutoFocus()
+	}
+	return b
+}
+
+// Ref keeps the editable element, not the row around it, so Focus and the
+// text selection calls reach the input itself.
+func (b *TextBoxControl) Ref(p *ui.Element) *TextBoxControl {
+	if b.input.Valid() {
+		b.input.Ref(p)
+	}
+	return b
+}
+
+// Focus puts the keyboard in the field.
+func (b *TextBoxControl) Focus() {
+	if b.input.Valid() {
+		b.input.Focus()
+	}
+}
+
+// OnSubmit runs fn on Enter in a single-line field.
+func (b *TextBoxControl) OnSubmit(fn func()) *TextBoxControl {
+	b.submit = fn
+	return b
+}
+
+// Placeholder sets the hint shown while the field is empty.
+func (b *TextBoxControl) Placeholder(v string) *TextBoxControl {
+	if b.input.Valid() {
+		b.input.Placeholder(v)
+	}
+	return b
+}
+
+// SetPlaceholder sets the hint shown while the field is empty, from a string,
+// function, signal or memo giving one.
+func SetPlaceholder[V ui.StringValue](b *TextBoxControl, v V) *TextBoxControl {
+	if e, ok := b.inputWidget(); ok {
+		e.Placeholder(v)
+	} else if e, ok := b.areaWidget(); ok {
+		e.Placeholder(v)
+	}
+	return b
+}
+
+// Password masks a single-line field.
+func (b *TextBoxControl) Password(on bool) *TextBoxControl {
+	if e, ok := b.inputWidget(); ok {
+		e.Password(on)
+	}
+	return b
+}
+
+// Lines bounds a multiline field's visible rows.
+func (b *TextBoxControl) Lines(min, max int) *TextBoxControl {
+	if e, ok := b.areaWidget(); ok {
+		e.Lines(min, max)
+	}
+	return b
+}
+
+// FillWidth stretches the field across its parent.
+func (b *TextBoxControl) FillWidth() *TextBoxControl {
+	b.Control = b.Control.Style(s.Width(s.Fill))
+	return b
+}
+
+// ReadOnly blocks editing.
+func (b *TextBoxControl) ReadOnly(on bool) *TextBoxControl {
+	return b
+}
+
+func (b *TextBoxControl) inputWidget() (*ui.TextInputElement, bool) {
+	if b.in == nil {
+		return nil, false
+	}
+	return b.in, true
+}
+
+func (b *TextBoxControl) areaWidget() (*ui.TextAreaElement, bool) {
+	if b.area == nil {
+		return nil, false
+	}
+	return b.area, true
+}
+
+// TextBoxBuffer is TextBox for an application-owned buffer.
+func TextBoxBuffer(value *ui.TextBuffer, options TextBoxOptions) Control {
+	box := ui.Row().Style(s.Width(s.Fill))
+	box.Children(func() {
+		var input ui.Element
+		if options.Multiline {
+			input = ui.TextAreaBuffer(value).Element
+		} else {
+			input = ui.TextInputBuffer(value).Element
+		}
+		input.Style(s.Grow(1), s.MinWidth(0))
+	})
+	return C(box)
 }

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -80,8 +81,8 @@ func TestViewerLongPressLeftZoomsAtPointer(t *testing.T) {
 	bw, bh := a.viewer.Bitmap.Size()
 	actual := viewerActualZoom(viewerFitScale(bw, bh, a.viewer.Angle, w, h), 1)
 	wantZoom, wantPanX, wantPanY := viewerZoomAtPoint(a.viewer.Zoom, 0, 0, actual/a.viewer.Zoom, x, y, w, h, viewerFitScale(bw, bh, a.viewer.Angle, w, h), 1)
-	a.beginViewerHold(0, x, y, tt.Now().Add(-viewerHoldDelay))
-	tt.Frame()
+	a.beginViewerHold(0, x, y, time.Unix(1_000_000, 0).Add(-viewerHoldDelay))
+	refreshFrame(a, tt)
 	if a.viewer.HoldActive {
 		t.Fatal("long-press still armed after firing")
 	}
@@ -105,8 +106,8 @@ func TestViewerLongPressLeftStopsAtHundredPercent(t *testing.T) {
 	a.viewer.Zoom = 1
 	a.viewer.PanX, a.viewer.PanY = 24, -16
 	before := a.viewer
-	a.beginViewerHold(0, x, y, tt.Now().Add(-viewerHoldDelay))
-	tt.Frame()
+	a.beginViewerHold(0, x, y, time.Unix(1_000_000, 0).Add(-viewerHoldDelay))
+	refreshFrame(a, tt)
 	if a.viewer.Zoom != before.Zoom || a.viewer.PanX != before.PanX || a.viewer.PanY != before.PanY {
 		t.Fatalf("long press at 100%% changed zoom/pan: %.3f %.1f,%.1f",
 			a.viewer.Zoom, a.viewer.PanX, a.viewer.PanY)
@@ -123,8 +124,8 @@ func TestViewerLongPressRightFitsAndCenters(t *testing.T) {
 	tt.Frame()
 	// The pointer is deliberately off-center; the right gesture must still
 	// fit the image and center it without anchoring to this position.
-	a.beginViewerHold(1, 12, 13, tt.Now().Add(-viewerHoldDelay))
-	tt.Frame()
+	a.beginViewerHold(1, 12, 13, time.Unix(1_000_000, 0).Add(-viewerHoldDelay))
+	refreshFrame(a, tt)
 	if a.viewer.Zoom != 1 || a.viewer.Angle != 90 || a.viewer.PanX != 0 || a.viewer.PanY != 0 {
 		t.Fatalf("right hold zoom = %.3f angle = %.1f pan = %.1f,%.1f, want fit and center",
 			a.viewer.Zoom, a.viewer.Angle, a.viewer.PanX, a.viewer.PanY)
@@ -144,7 +145,7 @@ func TestViewerHoldCancelsOnDrag(t *testing.T) {
 	tt := ui.NewTester(a.view, 900, 700)
 	tt.Frame()
 	x, y := canvasPoint(t, tt)
-	a.beginViewerHold(0, x, y, tt.Now())
+	a.beginViewerHold(0, x, y, time.Unix(1_000_000, 0))
 	a.moveViewerHold(x+viewerHoldSlop+4, y)
 	if a.viewer.HoldActive {
 		t.Fatal("drag did not cancel long press")
@@ -215,7 +216,7 @@ func TestViewerPointerMoveRestoresHiddenCursor(t *testing.T) {
 	a.viewer.ChromeVisible = false
 	a.viewer.CursorVisible = false
 	a.viewer.CursorUntil = time.Time{}
-	tt.Move(x+1, y)
+	tt.MoveTo(ui.Point{X: x + 1, Y: y})
 	tt.Frame()
 	if !a.viewer.CursorVisible {
 		t.Fatal("moving the pointer over the canvas did not restore the cursor")
@@ -302,26 +303,26 @@ func TestVideoViewerPointerMoveRestoresHiddenCursor(t *testing.T) {
 	}
 	defer a.closeViewer()
 	tt := ui.NewTester(a.view, 900, 700)
-	tt.Move(450, 350)
+	tt.MoveTo(ui.Point{X: 450, Y: 350})
 	tt.Frame()
 	if !a.viewer.CursorVisible {
 		t.Fatal("viewer cursor did not start visible")
 	}
-	if tt.Cursor() != ui.CursorDefault {
+	if tt.Cursor() != s.CursorDefault {
 		t.Fatalf("visible viewer cursor style = %v, want CursorDefault", tt.Cursor())
 	}
 	a.viewer.CursorVisible = false
 	a.viewer.CursorUntil = time.Time{}
-	tt.Frame()
-	if tt.Cursor() != ui.CursorNone {
+	refreshFrame(a, tt)
+	if tt.Cursor() != s.CursorNone {
 		t.Fatalf("hidden viewer cursor style = %v, want CursorNone", tt.Cursor())
 	}
-	tt.Move(452, 352)
+	tt.MoveTo(ui.Point{X: 452, Y: 352})
 	tt.Frame()
 	if !a.viewer.CursorVisible {
 		t.Fatal("pointer movement over the video did not restore the cursor")
 	}
-	if tt.Cursor() != ui.CursorDefault {
+	if tt.Cursor() != s.CursorDefault {
 		t.Fatalf("restored viewer cursor style = %v, want CursorDefault", tt.Cursor())
 	}
 }

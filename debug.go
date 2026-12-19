@@ -232,7 +232,7 @@ func debugSnapshot() debugState {
 		st.Loading, st.Err = t.Loading, t.Err
 		st.Total, st.Filtered = len(t.All), len(t.Items)
 		st.Query = t.Query
-		st.ScrollY = t.Scroll.Y
+		st.ScrollY = t.Scroll.Y()
 		for _, it := range t.selectedItems() {
 			st.Selected = append(st.Selected, it.Name)
 		}
@@ -591,7 +591,7 @@ func debugCommand(name, arg string) {
 		{
 			f, _ := strconv.ParseFloat(arg, 64)
 			if t != nil {
-				t.Scroll.Y = float32(f)
+				t.Scroll.ScrollTo(0, float32(f))
 				app.refresh()
 			}
 		}

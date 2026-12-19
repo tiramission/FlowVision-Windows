@@ -105,7 +105,7 @@ func TestViewerFooterKeepsStatusWhenChromeHides(t *testing.T) {
 	}
 
 	a.viewer.ChromeVisible = false
-	tt.Frame()
+	refreshFrame(a, tt)
 	if !tt.HasText("大图") || !tt.HasText("预取 前1/2 后0/2") {
 		t.Fatalf("the readouts vanished with the controls: %q", tt.Texts())
 	}
@@ -125,8 +125,8 @@ func TestViewerFooterIsQuietForVideos(t *testing.T) {
 	a.viewer.Item = &Item{ID: "v", Name: "v.mp4", Kind: "video", Path: `C:\Pictures\v.mp4`}
 	a.settings.ViewerPreload = 0
 
-	if len(a.viewerStatusItems(nil)) != 0 {
-		t.Fatalf("a video reported %d readouts", len(a.viewerStatusItems(nil)))
+	if len(a.viewerStatusItems()) != 0 {
+		t.Fatalf("a video reported %d readouts", len(a.viewerStatusItems()))
 	}
 	tt := ui.NewTester(a.view, 1280, 800)
 	tt.Frame()
@@ -144,7 +144,7 @@ func TestZoomReadoutStaysWithTheOthers(t *testing.T) {
 	a.viewer.Immersive = true
 	a.viewer.Zoom = 1
 
-	items := a.viewerStatusItems(nil)
+	items := a.viewerStatusItems()
 	if len(items) != 3 {
 		t.Fatalf("readouts = %d, want quality, preload and zoom", len(items))
 	}
@@ -182,21 +182,21 @@ func TestViewerStatusFadesAndComesBack(t *testing.T) {
 
 	// Quiet for longer than the linger: the picture gets the screen back.
 	a.viewerStatusUntil = time.Now().Add(-time.Second)
-	tt.Frame()
+	refreshFrame(a, tt)
 	if tt.HasText("大图") || tt.HasText("预取") {
 		t.Fatalf("the readouts stayed after the linger: %q", tt.Texts())
 	}
 
 	// A change among them is enough to bring them back.
 	a.viewer.Zoom = 2
-	tt.Frame()
+	refreshFrame(a, tt)
 	if !tt.HasText("大图") {
 		t.Fatalf("a change did not reveal the readouts: %q", tt.Texts())
 	}
 
 	// A finished preload does the same.
 	a.viewerStatusUntil = time.Now().Add(-time.Second)
-	tt.Frame()
+	refreshFrame(a, tt)
 	if tt.HasText("预取") {
 		t.Fatal("the readouts did not fade a second time")
 	}
@@ -206,7 +206,7 @@ func TestViewerStatusFadesAndComesBack(t *testing.T) {
 		delete(a.viewerPreload, key)
 	}
 	a.viewerPreloadMu.Unlock()
-	tt.Frame()
+	refreshFrame(a, tt)
 	if !tt.HasText("预取 前0/2 后0/2") {
 		t.Fatalf("a preload change did not reveal the readouts: %q", tt.Texts())
 	}

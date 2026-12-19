@@ -2,9 +2,11 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"flowvision/internal/components"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -32,7 +34,7 @@ const (
 
 // color maps a tone onto the theme, so the state machine above needs no theme
 // and can be checked without building a view.
-func (t fillChipTone) color(th *ui.Theme) ui.Color {
+func (t fillChipTone) color(th *ui.Theme) s.Color {
 	switch t {
 	case fillToneBusy:
 		return th.Text
@@ -44,29 +46,34 @@ func (t fillChipTone) color(th *ui.Theme) ui.Color {
 
 // taskChip draws the fill chip. Only a running fill or a failure opens the task
 // panel: in a quiet state there is nothing to cancel and nothing to read.
-func (a *App) taskChip(c *ui.Context, th *ui.Theme) {
-	chip := a.fillChip()
-	if !chip.Actionable {
-		box := ui.Box(c).Padding(3, 9).Radius(999).AlignItems(ui.Center).
-			AlignSelf(ui.Center).Background(th.Text.Alpha(.04)).
-			Border(1, th.Border.Alpha(.7))
+func (a *App) taskChip() {
+	c := ui.Current()
+	chip := a.memo(a.fillChip)
+	label := a.memo(func() string { return chip.Get().Label })
+	tone := func() s.Color { return chip.Get().Tone.color(c.Theme()) }
+	ui.Show(a.memo(func() bool { return !chip.Get().Actionable }), func() {
+		box := ui.Box().Style(s.Padding(3, 9), s.Radius(999), s.Align(s.Center), s.AlignSelf(s.Center),
+			s.Background(func() s.Color { return c.Theme().Text.Alpha(.04) }),
+			s.BorderWidth(1), s.BorderColor(func() s.Color { return c.Theme().Border.Alpha(.7) }))
 		box.Children(func() {
-			components.Text(c, chip.Label).FontSize(11).TextColor(chip.Tone.color(th))
+			components.Text(label).FontSize(11).Style(s.TextColor(tone))
 		})
-		box.Tooltip(chip.Tip)
-		return
-	}
-	btn := ui.ButtonBase(c).Label(chip.Label).Focusable().Role(ui.RoleButton).
-		Padding(3, 9).Radius(999).AlignItems(ui.Center).AlignSelf(ui.Center).
-		Background(th.Text.Alpha(.05)).Border(1, th.Border)
-	btn.Children(func() {
-		components.Text(c, chip.Label).FontSize(11).TextColor(chip.Tone.color(th))
+		box.Tooltip(a.memo(func() string { return chip.Get().Tip }))
 	})
-	btn.Tooltip(chip.Tip)
-	if btn.Clicked() {
-		a.tasksOpen = !a.tasksOpen
-		a.refresh()
-	}
+	ui.Show(a.memo(func() bool { return chip.Get().Actionable }), func() {
+		btn := ui.ButtonBase().Label(label).Focusable().Role(ui.RoleButton).
+			Style(s.Padding(3, 9), s.Radius(999), s.Align(s.Center), s.AlignSelf(s.Center),
+				s.Background(func() s.Color { return c.Theme().Text.Alpha(.05) }),
+				s.BorderWidth(1), s.BorderColor(func() s.Color { return c.Theme().Border }))
+		btn.Children(func() {
+			components.Text(label).FontSize(11).Style(s.TextColor(tone))
+		})
+		btn.Tooltip(a.memo(func() string { return chip.Get().Tip }))
+		btn.OnClick(func() {
+			a.tasksOpen = !a.tasksOpen
+			a.refresh()
+		})
+	})
 }
 
 // fillChip describes the fill right now. A running fill reports progress, and
@@ -124,84 +131,109 @@ func (a *App) fillChip() fillChip {
 
 // tasksOverlay draws the task list in the window-level overlay, anchored to the
 // status bar so the popover keeps its material and flips above the bar.
-func (a *App) tasksOverlay(c *ui.Context) {
-	if !a.tasksOpen {
-		return
-	}
-	// The list belongs to the browser page: every modal surface and the viewer
-	// own the screen when they are open.
-	if a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
-		a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open || a.gridMenuOpen {
-		a.tasksOpen = false
-		return
-	}
-	now := time.Now()
-	if len(a.visibleTasks(now)) == 0 {
-		a.tasksOpen = false
-		return
-	}
-	ui.Overlay(c, func() {
-		windowW, windowH := c.Size()
-		anchor := ui.Box(c).Key("tasks-anchor").
-			Absolute().Left(windowW-48).Top(windowH-bottomBarHeight-6).
-			Size(1, 1).PassThrough()
-		components.Popover(c, anchor, &a.tasksOpen, func(panel ui.Element) {
-			panel.Role(ui.RoleDialog).Focusable().MinWidth(292).MaxWidth(360).
-				Padding(10).Gap(8)
-			a.buildTasksPanel(c, panel, now)
+func (a *App) tasksOverlay() {
+	c := ui.Current()
+	sig := a.openSignal(&a.tasksOpen)
+	allowed := a.memo(func() bool {
+		if !a.tasksOpen {
+			return false
+		}
+		// The list belongs to the browser page: every modal surface and the
+		// viewer own the screen when they are open.
+		if a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
+			a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open || a.gridMenuOpen {
+			return false
+		}
+		return len(a.visibleTasks(time.Now())) > 0
+	})
+	ui.Effect(func() {
+		if a.tasksOpen && !allowed.Get() {
+			a.tasksOpen = false
+			a.refresh()
+		}
+	})
+	ui.Show(allowed, func() {
+		ui.Overlay(func() {
+			anchor := ui.Box().Key("tasks-anchor").
+				Style(s.Position(s.Absolute),
+					s.Left(func() float32 { return c.Size().Get().Width - 48 }),
+					s.Top(func() float32 { return c.Size().Get().Height - bottomBarHeight - 6 }),
+					s.Width(1), s.Height(1)).PassThrough(true)
+			components.PopoverSignal(anchor, sig, func(panel ui.Element) {
+				panel.Style(s.MinWidth(292), s.MaxWidth(360), s.Padding(10), s.Gap(8))
+				a.buildTasksPanel(panel)
+			})
 		})
 	})
 }
 
-func (a *App) buildTasksPanel(c *ui.Context, panel ui.Element, now time.Time) {
-	th := c.Theme()
-	visible := a.visibleTasks(now)
-	components.Text(c, "后台任务").FontSize(11).TextColor(th.TextMuted)
-	ui.Box(c).FillWidth().Height(1).Margin(0, 2, 6, 2).
-		Background(th.Border).Shrink(0)
-	for i, t := range visible {
-		if i > 0 {
-			ui.Box(c).FillWidth().Height(1).Margin(0, 6, 0, 6).
-				Background(th.Border).Shrink(0)
-		}
+// taskRow is one task as the panel shows it: the row is keyed by the task's ID
+// and made anew when its state, title or progress text changes.
+type taskRow struct {
+	ID     string
+	Title  string
+	Detail string
+	State  int
+	Done   int
+	Total  int
+	Status string
+}
+
+func (a *App) taskRows() []taskRow {
+	visible := a.visibleTasks(time.Now())
+	out := make([]taskRow, 0, len(visible))
+	for _, t := range visible {
 		title := t.Title
 		if t.Detail != "" {
 			title += " · " + t.Detail
 		}
-		row := ui.Column(c).FillWidth().Gap(5).Shrink(0)
-		row.Children(func() {
-			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-				components.Text(c, title).FontSize(12.5).Grow(1).MinWidth(0).
-					SingleLine().Ellipsis("…")
-				switch t.State {
-				case taskRunning:
-					if t.cancel != nil && components.Button(c, "取消", components.ButtonGhost).Clicked() {
-						a.stopTask(t.ID)
-						a.refresh()
-					}
-				case taskFailed:
-					if components.Button(c, "关闭", components.ButtonGhost).Clicked() {
-						a.dropTask(t.ID)
-						a.refresh()
-					}
-				}
-			})
-			if t.State == taskRunning && t.Total > 0 {
-				ratio := float64(t.Done) / float64(t.Total)
-				components.Progress(c, ratio).Label(taskStatusLine(t)).Height(3)
-			}
-			color := th.TextMuted
-			if t.State == taskFailed {
-				color = th.Danger
-			}
-			components.Text(c, taskStatusLine(t)).FontSize(10.5).
-				TextColor(color).SingleLine().Ellipsis("…")
+		out = append(out, taskRow{
+			ID: t.ID, Title: title, State: int(t.State),
+			Done: t.Done, Total: t.Total, Status: taskStatusLine(t),
 		})
 	}
-	if panel.OverlayShortcut(0, ui.KeyEscape) {
+	return out
+}
+
+func (a *App) buildTasksPanel(panel ui.Element) {
+	components.Text("后台任务").FontSize(11).TextColor(s.Palette.TextMuted)
+	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(0, 2, 6, 2), s.Background(s.Palette.
+		Border), s.NoShrink(true))
+	ui.For(a.memoS(a.taskRows, slices.Equal), func(r taskRow) string { return r.ID }, func(r taskRow) {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(5), s.NoShrink(true)).Children(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				components.Text(r.Title).FontSize(12.5).Grow(1).MinWidth(0).
+					SingleLine().Ellipsis("…")
+				if r.State == int(taskRunning) {
+					id := r.ID
+					components.Button("取消", components.ButtonGhost).OnClick(func() {
+						a.stopTask(id)
+						a.refresh()
+					})
+				} else if r.State == int(taskFailed) {
+					id := r.ID
+					components.Button("关闭", components.ButtonGhost).OnClick(func() {
+						a.dropTask(id)
+						a.refresh()
+					})
+				}
+			})
+			if r.State == int(taskRunning) && r.Total > 0 {
+				ratio := float64(r.Done) / float64(r.Total)
+				components.Progress(ratio).Label(r.Status).Style(s.Height(3))
+			}
+			color := s.Palette.TextMuted
+			if r.State == int(taskFailed) {
+				color = s.Palette.Danger
+			}
+			components.Text(r.Status).FontSize(10.5).
+				TextColor(color).SingleLine().Ellipsis("…")
+		})
+	})
+	panel.OverlayShortcut(0, ui.KeyEscape, func() {
 		a.tasksOpen = false
 		a.refresh()
-	}
+	})
 }
 
 // taskStatusLine is the compact state under a task row; the viewer HUD uses the

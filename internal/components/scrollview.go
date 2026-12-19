@@ -1,8 +1,11 @@
 package components
 
-import "github.com/egoist/mygo/ui"
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	// ScrollAxes selects the directions in which a ScrollView can scroll.
+)
 
-// ScrollAxes selects the directions in which a ScrollView can scroll.
 type ScrollAxes uint8
 
 const (
@@ -32,13 +35,13 @@ type ScrollViewOptions struct {
 // appearance and visibility: overflowing axes show bars on hover or while
 // dragging, with color and width from the frame theme. Independent visibility
 // and per-view color/width overrides are not supported by the upstream API.
-func ScrollView(c *ui.Context, options ScrollViewOptions) ui.Element {
+func ScrollView(options ScrollViewOptions) ui.Element {
 	switch options.Axes {
 	case ScrollHorizontal:
-		return ui.ScrollHorizontal(c)
+		return ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX))
 	case ScrollBoth:
-		return ui.ScrollBoth(c)
+		return ui.ScrollView().Style(s.Overflow(s.ScrollBoth))
 	default:
-		return ui.Scroll(c)
+		return ui.ScrollView()
 	}
 }

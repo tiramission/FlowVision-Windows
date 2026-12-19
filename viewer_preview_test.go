@@ -255,7 +255,7 @@ func TestViewerBitmapSwapPreservesDisplayedWidth(t *testing.T) {
 	oldW, oldH := 2560, 2048
 	newW, newH := 10000, 8000
 	a.viewer.Zoom = 1.25
-	w, h := a.viewerCanvasSize(nil)
+	w, h := a.viewerCanvasSize()
 	oldFit := viewerFitScale(oldW, oldH, a.viewer.Angle, w, h)
 	oldWidth := oldFit * a.viewer.Zoom * float32(oldW)
 	a.adjustViewerZoomForBitmapSwap(oldW, oldH, newW, newH)
@@ -312,7 +312,7 @@ func TestViewerPendingActualAnchorKeepsContentUnderPointer(t *testing.T) {
 	a.viewerPendingActualH = 800
 	a.viewerPendingActualOldW = 50
 	a.viewerPendingActualOldH = 50
-	w, h := a.viewerCanvasSize(nil)
+	w, h := a.viewerCanvasSize()
 	newFit := viewerFitScale(100, 100, 0, w, h)
 	actual := clampViewerZoom(viewerActualZoom(newFit, 1), newFit, 1)
 	// This is the transform a long press would apply once the original is
@@ -422,7 +422,7 @@ func TestViewerLongPressKeepsPendingDuringHold(t *testing.T) {
 	tt := ui.NewTester(a.view, 900, 700)
 	tt.Frame()
 	x, y := canvasPoint(t, tt)
-	tt.Press(x, y)
+	tt.Press(ui.Point{X: x, Y: y}, 0)
 	tt.Frame()
 	tt.Advance(viewerHoldDelay + 20*time.Millisecond)
 	tt.Frame()
@@ -435,7 +435,7 @@ func TestViewerLongPressKeepsPendingDuringHold(t *testing.T) {
 	if a.viewer.Zoom != 1 {
 		t.Fatalf("long press moved the preview while waiting: zoom=%v", a.viewer.Zoom)
 	}
-	tt.Release(x, y)
+	tt.Release(ui.Point{X: x, Y: y})
 }
 
 func TestViewerHoverZoneArmsAndCancels(t *testing.T) {

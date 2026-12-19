@@ -3,6 +3,7 @@ package main
 import (
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -80,51 +81,59 @@ func (a *App) openGridMenu(x, y float32, keyboard bool) {
 	if tab := a.tab(); tab != nil {
 		a.gridMenuTabID = tab.ID
 	}
+	// The menu is drawn by the next build, so ask for it.
+	a.refresh()
 }
 
 // gridMenuOverlay draws the menu in the window-level overlay. Anchoring it
 // to a 1×1 point at the click keeps the popover's collision handling close
 // to the pointer and lets its glass material paint outside the scroll clip.
-func (a *App) gridMenuOverlay(c *ui.Context) {
-	if !a.gridMenuOpen {
-		return
-	}
-	tab := a.tab()
-	if tab == nil || tab.ID != a.gridMenuTabID {
-		a.gridMenuOpen = false
-		return
-	}
-	if a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
-		a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open {
-		a.gridMenuOpen = false
-		return
-	}
-	ui.Overlay(c, func() {
-		windowW, windowH := c.Size()
-		x := min(max(a.gridMenuX, 8), windowW-8)
-		y := min(max(a.gridMenuY, titleBarHeight+toolbarHeight+8), windowH-bottomBarHeight-8)
-		anchor := ui.Box(c).Key("grid-menu-anchor").
-			Absolute().Left(x).Top(y).Size(1, 1).PassThrough()
-		components.Popover(c, anchor, &a.gridMenuOpen, func(panel ui.Element) {
-			panel.Role(ui.RoleMenu).Focusable().MinWidth(180).MaxWidth(360).Padding(4).Gap(1)
-			a.buildGridMenu(c, panel)
+func (a *App) gridMenuOverlay() {
+	c := ui.Current()
+	sig := a.openSignal(&a.gridMenuOpen)
+	allowed := a.memo(func() bool {
+		if !a.gridMenuOpen {
+			return false
+		}
+		tab := a.tab()
+		if tab == nil || tab.ID != a.gridMenuTabID {
+			return false
+		}
+		return !(a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
+			a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open)
+	})
+	ui.Effect(func() {
+		if a.gridMenuOpen && !allowed.Get() {
+			a.gridMenuOpen = false
+			a.refresh()
+		}
+	})
+	ui.Show(allowed, func() {
+		ui.Overlay(func() {
+			sz := c.Size().Peek()
+			windowW, windowH := sz.Width, sz.Height
+			x := min(max(a.gridMenuX, 8), windowW-8)
+			y := min(max(a.gridMenuY, titleBarHeight+toolbarHeight+8), windowH-bottomBarHeight-8)
+			anchor := ui.Box().Key("grid-menu-anchor").
+				Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(1), s.Height(1)).PassThrough(true)
+			components.PopoverSignal(anchor, sig, func(panel ui.Element) {
+				panel.Style(s.MinWidth(180), s.MaxWidth(360), s.Padding(4), s.Gap(1)).Role(ui.RoleMenu).Focusable()
+				a.buildGridMenu(panel)
+			})
 		})
 	})
 }
 
-func (a *App) buildGridMenu(c *ui.Context, panel ui.Element) {
+func (a *App) buildGridMenu(panel ui.Element) {
 	entries := a.gridMenuEntries()
-	a.renderMenuRows(c, panel, entries, func() {
-		a.gridMenuOpen = false
-		a.gridMenuRefocus = true
-		a.gridFocusHandle.Focus(c)
-	})
 	closeGrid := func() {
 		a.gridMenuOpen = false
 		a.gridMenuRefocus = true
-		a.gridFocusHandle.Focus(c)
+		a.gridFocusHandle.Focus()
+		a.refresh()
 	}
-	a.menuFocusKeyboard(c, panel, a.gridMenuFocusFirst, a.gridMenuFocusPanel, func(first, panelFocus bool) {
+	a.renderMenuRows(panel, entries, closeGrid)
+	a.menuFocusKeyboard(panel, a.gridMenuFocusFirst, a.gridMenuFocusPanel, func(first, panelFocus bool) {
 		a.gridMenuFocusFirst, a.gridMenuFocusPanel = first, panelFocus
 	}, closeGrid)
 }
@@ -133,8 +142,7 @@ func (a *App) buildGridMenu(c *ui.Context, panel ui.Element) {
 // toolbar's folded menu share it: the icon column (with a setting's check
 // mark in the same slot), the label, the shortcut hint, hover and keyboard
 // behaviour, and the hairline dividers.
-func (a *App) renderMenuRows(c *ui.Context, panel ui.Element, entries []gridMenuEntry, closeMenu func()) {
-	th := c.Theme()
+func (a *App) renderMenuRows(panel ui.Element, entries []gridMenuEntry, closeMenu func()) {
 	var rows []ui.Element
 	var enabled []bool
 	for _, entry := range entries {
@@ -144,58 +152,58 @@ func (a *App) renderMenuRows(c *ui.Context, panel ui.Element, entries []gridMenu
 			// divider keeps the plain hairline. Neither leads the menu —
 			// nothing has been separated yet.
 			if entry.label != "" && len(rows) > 0 {
-				ui.Box(c).FillWidth().Height(1).Margin(4, 8, 2, 8).
-					Background(th.Border).Shrink(0)
-				components.Text(c, entry.label).FontSize(11).FontWeight(500).
-					TextColor(th.TextMuted).Padding(4, 8, 3, 8).
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(4, 8, 2, 8), s.Background(s.Palette.
+					Border), s.NoShrink(true))
+				components.Text(entry.label).FontSize(11).FontWeight(500).
+					TextColor(s.Palette.TextMuted).Padding(4, 8, 3, 8).
 					SingleLine().Ellipsis("…")
 				continue
 			}
 			if entry.label == "" && len(rows) > 0 {
-				ui.Box(c).FillWidth().Height(1).Margin(4, 8, 4, 8).
-					Background(th.Border).Shrink(0)
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(4, 8, 4, 8), s.Background(s.Palette.
+					Border), s.NoShrink(true))
 			}
 			continue
 		}
-		row := ui.ButtonBase(c).Label(entry.label).Disabled(entry.disabled).
-			FillWidth().MinWidth(0).Padding(6, 8).Radius(6).
-			Justify(ui.Start).AlignItems(ui.Center).Gap(8).
-			Background(ui.Color{}).TextColor(th.Text)
+		row := ui.ButtonBase().Label(entry.label).Disabled(entry.disabled).
+			Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(6, 8), s.Radius(6), s.Justify(s.Start), s.Align(s.Center), s.Gap(8), s.Background(s.Transparent), s.TextColor(s.Palette.
+				Text))
 		row.Role(ui.RoleMenuItem)
-		switch {
-		case entry.disabled:
-			row.TextColor(th.TextMuted)
-		case row.Hovered() || row.Focused():
-			row.Background(th.Text.Alpha(.05))
+		row.Style(
+			s.Hover(s.Background(s.Palette.Text.Alpha(.05))),
+			s.Focused(s.Background(s.Palette.Text.Alpha(.05))),
+		)
+		if entry.disabled {
+			row.Style(s.TextColor(s.Palette.TextMuted))
 		}
 		row.Children(func() {
 			// The icon column keeps its width even when a row has no icon:
 			// labels line up across the menu, and the check mark that a
 			// setting row shows lives in the same slot.
-			mark := ui.Box(c).Size(14, 14).Shrink(0).Role(ui.RoleNone)
+			mark := ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).Role(ui.RoleNone)
 			switch {
 			case entry.checked:
 				mark.Children(func() {
-					components.Icon(c, lucide.Check()).Size(13, 13).TextColor(th.Accent)
+					components.Icon(lucide.Check()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.Accent))
 				})
 			case entry.icon != nil:
 				mark.Children(func() {
-					components.Icon(c, entry.icon).Size(14, 14).TextColor(th.TextMuted.Alpha(.9))
+					components.Icon(entry.icon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted.Alpha(.9)))
 				})
 			}
-			components.Text(c, entry.label).Grow(1).MinWidth(0).
+			components.Text(entry.label).Grow(1).MinWidth(0).
 				SingleLine().Ellipsis("…").FontSize(13)
 			if entry.shortcut != "" {
-				components.Text(c, entry.shortcut).Shrink(0).FontSize(11.5).
-					TextColor(th.TextMuted).MarginStart(16)
+				components.Text(entry.shortcut).Shrink(0).FontSize(11.5).
+					TextColor(s.Palette.TextMuted).MarginStart(16)
 			}
 		})
-		if row.Clicked() {
+		row.OnClick(func() {
 			closeMenu()
 			if entry.action != nil {
 				a.later(entry.action)
 			}
-		}
+		})
 		rows = append(rows, row)
 		enabled = append(enabled, !entry.disabled)
 	}
@@ -208,7 +216,7 @@ func (a *App) renderMenuRows(c *ui.Context, panel ui.Element, entries []gridMenu
 // menu currently on screen. first focuses the first enabled row when the menu
 // was opened from the keyboard; panelFocus puts the panel itself in the tab
 // order when it was opened by pointer.
-func (a *App) menuFocusKeyboard(c *ui.Context, panel ui.Element, first, panelFocus bool, remember func(first, panelFocus bool), closeMenu func()) {
+func (a *App) menuFocusKeyboard(panel ui.Element, first, panelFocus bool, remember func(first, panelFocus bool), closeMenu func()) {
 	rows, enabled := a.menuRows, a.menuEnabled
 	if first {
 		remember(false, false)
@@ -223,18 +231,11 @@ func (a *App) menuFocusKeyboard(c *ui.Context, panel ui.Element, first, panelFoc
 		panel.Focus()
 	}
 
-	switch {
-	case panel.Shortcut(0, ui.KeyDown):
-		moveGridMenuFocus(rows, enabled, 1)
-	case panel.Shortcut(0, ui.KeyUp):
-		moveGridMenuFocus(rows, enabled, -1)
-	case panel.Shortcut(0, ui.KeyHome):
-		moveGridMenuFocusTo(rows, enabled, 0, 1)
-	case panel.Shortcut(0, ui.KeyEnd):
-		moveGridMenuFocusTo(rows, enabled, len(rows)-1, -1)
-	case panel.OverlayShortcut(0, ui.KeyEscape):
-		closeMenu()
-	}
+	panel.OnShortcut(0, ui.KeyDown, func() { moveGridMenuFocus(rows, enabled, 1) })
+	panel.OnShortcut(0, ui.KeyUp, func() { moveGridMenuFocus(rows, enabled, -1) })
+	panel.OnShortcut(0, ui.KeyHome, func() { moveGridMenuFocusTo(rows, enabled, 0, 1) })
+	panel.OnShortcut(0, ui.KeyEnd, func() { moveGridMenuFocusTo(rows, enabled, len(rows)-1, -1) })
+	panel.OnShortcut(0, ui.KeyEscape, closeMenu)
 }
 
 func moveGridMenuFocus(rows []ui.Element, enabled []bool, step int) {

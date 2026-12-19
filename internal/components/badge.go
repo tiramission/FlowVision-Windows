@@ -1,8 +1,7 @@
 package components
 
 import (
-	"time"
-
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,24 +28,10 @@ type BadgeOptions struct {
 	Icon *ui.SVG
 }
 
-// badgeLabelKey and badgeIconKey identify the label and icon by their content,
-// so a change replaces the element and plays its exit and entry.
-type (
-	badgeLabelKey struct{ text string }
-	badgeIconKey  struct{ icon *ui.SVG }
-)
-
-// badgeSwap is how a changed label or icon replaces the previous one.
-const badgeSwap = 220 * time.Millisecond
-
-// Badge creates a compact, non-interactive status label. Applications own its
-// text and may override the inherited foreground and background colors.
-//
-// Keep a badge built in the same place and change its text or icon to morph
-// it: the new label rises in while the old one lifts away, icons crossfade and
-// the pill's width springs to fit. Reduced Motion fades the swap in place and
-// resizes at once. A badge appearing with its parent shows without animation.
-func Badge(c *ui.Context, text string, options ...BadgeOptions) ui.Element {
+// Badge creates a compact, non-interactive status label. text is a string, or
+// a function, signal or memo giving one, which the label then follows.
+func Badge[V ui.StringValue](text V, options ...BadgeOptions) Control {
+	c := ui.Current()
 	if len(options) > 1 {
 		panic("components.Badge: at most one options value")
 	}
@@ -57,30 +42,33 @@ func Badge(c *ui.Context, text string, options ...BadgeOptions) ui.Element {
 	t := c.Theme()
 	size := t.Rem(.85)
 	bg, fg, border := badgeColors(t, o.Tone)
-	rise := size * .7
-	swap := ui.ElementTransition{Duration: badgeSwap, Position: true}
-	label, icon := swap, swap
-	label.Enter, label.Exit = &ui.Motion{Y: rise}, &ui.Motion{Y: -rise}
-	icon.Enter, icon.Exit = &ui.Motion{Scale: .6}, &ui.Motion{Scale: .6}
-	b := ui.Row(c).AlignItems(ui.Center).Gap(t.Space(1)).AlignSelf(ui.Start).Shrink(0).Clip().
-		FontSize(size).FontWeight(500).
-		Padding(t.Space(.5), t.Space(2)).Radius(t.Space(3)).
-		Background(bg).TextColor(fg).Border(1, border).
-		Transition(ui.ElementTransition{Animation: &ui.Snappy, Size: true, Colors: true})
+	b := ui.Row().Style(
+		s.Align(s.Center),
+		s.Gap(t.Space(1)),
+		s.AlignSelf(s.Start),
+		s.NoShrink(true),
+		s.Overflow(s.Clip),
+		s.FontSize(size),
+		s.FontWeight(500),
+		s.Padding(t.Space(.5), t.Space(2)),
+		s.Radius(t.Space(3)),
+		s.Background(bg),
+		s.TextColor(fg),
+		s.BorderWidth(1),
+		s.BorderColor(border),
+	)
 	b.Children(func() {
 		if o.Icon != nil {
-			Icon(c.Key(badgeIconKey{o.Icon}), o.Icon).Size(size, size).Shrink(0).Transition(icon)
+			ui.Icon(o.Icon).Style(s.Width(size), s.Height(size), s.NoShrink(true))
 		}
-		// The label keeps its natural width while the pill springs around it.
-		Text(c.Key(badgeLabelKey{text}), text).SingleLine().Unselectable().Shrink(0).Transition(label)
+		ui.Text(text).Style(s.SingleLine(true)).Unselectable()
 	})
-	return b
+	return C(b)
 }
 
 // badgeColors returns the background, text and border colors of a tone.
-// Tinted tones darken or lighten the text toward the theme text for contrast.
-func badgeColors(t *ui.Theme, tone BadgeTone) (bg, fg, border ui.Color) {
-	var tint ui.Color
+func badgeColors(t *ui.Theme, tone BadgeTone) (bg, fg, border s.Color) {
+	var tint s.Color
 	switch tone {
 	case BadgeAccent:
 		tint = t.Accent

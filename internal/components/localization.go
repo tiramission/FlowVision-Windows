@@ -22,7 +22,8 @@ type localization struct {
 	CloseSettings             string
 }
 
-func localized(c *ui.Context) localization {
+func localized() localization {
+	c := ui.Current()
 	zh := c.Locale() == "" || c.Locale() == "zh" || len(c.Locale()) >= 2 && c.Locale()[:2] == "zh"
 	if !zh {
 		return localization{

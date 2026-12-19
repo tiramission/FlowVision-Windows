@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -21,11 +22,11 @@ func TestMeasureInkRise(t *testing.T) {
 			var n int
 			for _, s := range []string{"正在载入原图", "327%", "视频", "Screenshots", "收藏夹"} {
 				inkCentre := measureInkDrop(t, family, s, size)
-				line, ok := firstLineOf(s, size, 500)
+				baseline, ok := firstLineOf(s, size, 500)
 				if !ok {
 					t.Fatalf("%q: no layout", s)
 				}
-				sum += (line.Baseline - inkCentre) / size
+				sum += (baseline - inkCentre) / size
 				n++
 			}
 			t.Logf("family=%-14q size=%5.1f rise=%.4f", family, size, sum/float32(n))
@@ -81,14 +82,14 @@ func registerShippedFont(t *testing.T) {
 // renderLabel paints s at y=at on a white surface, in black ink: the window
 // always paints a background, so ink is found by darkness.
 func renderLabel(family, s string, size, at float32) *image.RGBA {
-	return ui.NewTester(func(c *ui.Context) {
-		ui.Box(c).Fill().Background(ui.RGBA(255, 255, 255, 255)).
+	return ui.NewTester(func() {
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(style.RGBA(255, 255, 255, 255))).
 			Draw(func(p *ui.Painter, r ui.Rect) {
-				sp := ui.Span{Text: s, Size: size, Weight: 500, Color: ui.RGBA(0, 0, 0, 255)}
+				attrs := style.Of(style.FontSize(size), style.FontWeight(500), style.TextColor(style.RGBA(0, 0, 0, 255)))
 				if family != "" {
-					sp.Font = family
+					attrs = style.Of(style.FontSize(size), style.FontWeight(500), style.TextColor(style.RGBA(0, 0, 0, 255)), style.Font(family))
 				}
-				p.RichText(10, at, 0, sp)
+				p.RichText(10, at, 0, ui.Span{Text: s, Style: attrs})
 			})
 	}, 400, 200).Image()
 }

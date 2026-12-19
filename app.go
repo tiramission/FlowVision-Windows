@@ -41,7 +41,7 @@ type Tab struct {
 	// field writes Query as the user types; comparing the two catches an edit
 	// even when a widget's Changed flag has already been consumed.
 	AppliedQuery string
-	Scroll       ui.ScrollState
+	Scroll       *ui.ScrollState
 	History      []string
 	Loading      bool
 	Loaded       bool
@@ -69,6 +69,7 @@ func newTab(id int, path string) *Tab {
 		Sort:     "name",
 		Filter:   "all",
 		Selected: map[string]bool{},
+		Scroll:   ui.NewScrollState(),
 	}
 }
 
@@ -246,7 +247,14 @@ type Viewer struct {
 // App holds the state the native view builds from. It is only changed on the
 // main thread, or through Window.Update from a goroutine.
 type App struct {
-	win      *mygo.Window
+	win *mygo.Window
+	// errorSig is the open state of the error dialog: any message opens it,
+	// and dismissing it clears the message.
+	errorSig *ui.Signal[bool]
+	// viewRev is the view's revision signal: refresh() bumps it, and the
+	// memos the built view binds to recompute from the app's fields; only the
+	// values that changed wake their bindings.
+	viewRev  *ui.Signal[int]
 	settings Settings
 	tabs     []*Tab
 	active   int
@@ -278,7 +286,7 @@ type App struct {
 	cacheInfo             CacheInfo
 	focusSearch           bool
 	searchOpen            bool
-	searchHandle          ui.Handle
+	searchHandle          ui.Element
 	scrollActiveTab       bool
 	// centeredFolderTree is the folder the sidebar's 文件夹 section last
 	// centred. The section compares it with the current folder and centres when
@@ -289,8 +297,8 @@ type App struct {
 	// sidebarScroll keeps the sidebar's place, and lets the 文件夹 section be
 	// scrolled to the current folder: a container that tracks its scroll keeps
 	// it across rebuilds, which ScrollIntoView needs to stick.
-	sidebarScroll ui.ScrollState
-	tabScroll     ui.ScrollState
+	sidebarScroll *ui.ScrollState
+	tabScroll     *ui.ScrollState
 	places        []Place
 	drives        []Place
 
@@ -400,7 +408,7 @@ type App struct {
 	// 折叠菜单（工具栏「更多操作」）的状态。
 	viewMenu        viewMenu
 	gridMenuTabID   int
-	gridFocusHandle ui.Handle
+	gridFocusHandle ui.Element
 	// The selection submenu is its own overlay so it can sit above the grid
 	// menu and return to it on Escape.
 	selectMenuOpen       bool
@@ -427,7 +435,41 @@ type App struct {
 
 	// lastGridScrollY and lastGridActivity decide how wide the background fill
 	// may be: scrolling narrows it so the cards being looked at keep a worker.
-	lastGridScrollY  float32
+	lastGridScrollY float32
+	// gridHover is the tile under the pointer, kept from the pointer callback
+	// so the next build draws it lit.
+	gridHover int
+	// gridDragOver says a file drag rests over the grid, for the drop tint.
+	gridDragOver bool
+	// buildingView marks a view pass in progress, so a refresh asked for
+	// during it runs once afterwards instead of looping. Both flags are
+	// written from worker goroutines too, so they have their own lock.
+	viewMu         sync.Mutex
+	buildingView   bool
+	refreshPending bool
+	modelMu        sync.Mutex
+	modelQueue     []func()
+	// applyMu takes turns between workers applying a result between frames,
+	// which is what a window's Update gives them.
+	applyMu sync.Mutex
+
+	// tickPending records a refresh asked for between frames, where a Tester
+	// has no window thread to post the write to.
+	tickPending bool
+	// inWorker says a background read is applying its result.
+	inWorker bool
+	// frameLoop applies a pending refresh on the frame's thread.
+	frameLoop *ui.FrameLoop
+	// viewRevOwner is the window the revision belongs to: a second window on
+	// the same app makes its own.
+	viewRevOwner *ui.Context
+	// pointerDown says a press is in progress: the tree is not remade until it
+	// lifts, so the control that captured the pointer keeps it.
+	pointerDown bool
+	// treeExpanded is the sidebar tree's expanded set. It outlives a rebuild,
+	// so a click on an arrow keeps the row open instead of being undone by the
+	// next build making a fresh set.
+	treeExpanded     *ui.Set[string]
 	lastGridActivity time.Time
 	// Background fill of the active folder. It is bound to (tab, Gen), so a
 	// tab switch or a new listing drops whatever is still queued.
@@ -553,7 +595,7 @@ func (a *App) restoreTabs() {
 		t.Desc = st.Desc
 		t.Filter = validMediaFilter(st.Filter)
 		if st.Scroll > 0 {
-			t.Scroll.Y = float32(st.Scroll)
+			t.Scroll.ScrollTo(0, float32(st.Scroll))
 		}
 		a.tabs = append(a.tabs, t)
 		if len(a.tabs) > 12 {
@@ -572,6 +614,12 @@ func (a *App) restoreTabs() {
 
 func (a *App) attach(win *mygo.Window) {
 	a.win = win
+	if a.sidebarScroll == nil {
+		a.sidebarScroll = ui.NewScrollState()
+	}
+	if a.tabScroll == nil {
+		a.tabScroll = ui.NewScrollState()
+	}
 	a.loadTab(a.tabs[a.active], false)
 }
 
@@ -582,16 +630,84 @@ func (a *App) tab() *Tab {
 	return a.tabs[a.active]
 }
 
+// refresh asks the view to take the app's fields up again. The view is built
+// once and its bindings recompute from the memos that read viewRev, so the
+// bump wakes only the values that changed: a field changed and refresh()
+// called still shows, and nothing is remade.
 func (a *App) refresh() {
-	if a.win != nil {
-		a.win.Invalidate()
+	if a.viewRev == nil {
+		if a.win != nil {
+			a.win.Invalidate()
+		}
+		return
 	}
+	a.viewMu.Lock()
+	if a.buildingView {
+		a.refreshPending = true
+		a.viewMu.Unlock()
+		return
+	}
+	a.viewMu.Unlock()
+	if a.win != nil {
+		// A signal lives on the window's thread: a refresh from a goroutine
+		// posts the write there, as the frame's other state changes do.
+		a.win.Update(a.bumpView)
+		return
+	}
+	// A Tester has no window thread: the request from a handler is applied on
+	// the next frame, on the goroutine that makes it.
+	a.viewMu.Lock()
+	// A press in progress holds a rebuilt region still: remaking it would drop
+	// the pointer the control captured, and a drag would stop at its first
+	// move. (Regions already bound to signals update in place and are not
+	// affected by this.)
+	if a.pointerDown {
+		a.viewMu.Unlock()
+		return
+	}
+	a.tickPending = true
+	a.viewMu.Unlock()
+}
+
+// bumpView bumps the view revision on the window's thread. Every memo the
+// view binds to recomputes and wakes its readers only where the value moved.
+func (a *App) bumpView() {
+	if a.viewRev != nil {
+		// Fields the app changed itself reach the signals bound to them first,
+		// so the widgets follow before the view's memos read them.
+		components.SyncFields()
+		a.viewRev.Update(func(v int) int { return v + 1 })
+	}
+}
+
+// applyTick applies a refresh asked for between frames, on the frame's thread.
+func (a *App) applyTick() bool {
+	a.viewMu.Lock()
+	want := a.tickPending
+	a.tickPending = false
+	a.viewMu.Unlock()
+	if want {
+		a.bumpView()
+	}
+	return want
 }
 
 // later runs a command after the current build pass, so a menu or a row can
 // change the collection it was built from without interrupting the loop.
 func (a *App) later(fn func()) {
 	a.pending = append(a.pending, fn)
+	// In 1.0 a handler runs between frames, so queueing alone would leave the
+	// command waiting for something else to redraw. A command queued while the
+	// view is being made runs at the end of that same pass.
+	a.viewMu.Lock()
+	building := a.buildingView
+	a.viewMu.Unlock()
+	if !building {
+		// A command queued from a handler runs now: nothing else will come for
+		// it, since the view is not being made.
+		a.runPending()
+		a.refresh()
+	}
 }
 
 func (a *App) runPending() {
@@ -607,10 +723,47 @@ func (a *App) runPending() {
 
 func (a *App) update(fn func()) {
 	if a.win == nil {
-		fn()
+		// A Tester has no window thread. A result that arrives between frames
+		// runs at once, as it always did; one that arrives while the tree is
+		// being made waits for the next frame, which is what a window's Update
+		// would have made it do.
+		a.viewMu.Lock()
+		building := a.buildingView
+		if !building {
+			a.inWorker = true
+		}
+		a.viewMu.Unlock()
+		if !building {
+			// Two workers finishing together would otherwise write the tree's
+			// maps at the same time; a window's Update runs them one after the
+			// other on its thread, and this is that turn.
+			a.applyMu.Lock()
+			fn()
+			a.applyMu.Unlock()
+			a.viewMu.Lock()
+			a.inWorker = false
+			a.viewMu.Unlock()
+			a.refresh()
+			return
+		}
+		a.modelMu.Lock()
+		a.modelQueue = append(a.modelQueue, fn)
+		a.modelMu.Unlock()
+		a.refresh()
 		return
 	}
 	a.win.Update(fn)
+}
+
+// drainModel runs what workers handed over, on the thread making the frame.
+func (a *App) drainModel() {
+	a.modelMu.Lock()
+	jobs := a.modelQueue
+	a.modelQueue = nil
+	a.modelMu.Unlock()
+	for _, fn := range jobs {
+		fn()
+	}
 }
 
 // loadTab lists a folder in the background and applies the result on the main
@@ -689,8 +842,8 @@ func (a *App) loadTab(t *Tab, keepScroll bool) {
 			if !keepScroll {
 				// A new folder starts at the top, unless a restored tab had a
 				// saved offset for this path.
-				if t.Scroll.Y < 0 {
-					t.Scroll.Y = 0
+				if t.Scroll.Y() < 0 {
+					t.Scroll.ScrollTo(0, 0)
 				}
 			}
 			if a.win != nil {
@@ -828,7 +981,7 @@ func (a *App) goTo(path string, pushHistory bool) {
 	// override and follows the setting. Moving between two archives re-arms
 	// the default rather than carrying the user's last flip over.
 	t.RecursiveOverride = nil
-	t.Scroll.Y = 0
+	t.Scroll.ScrollTo(0, 0)
 	a.loadTab(t, false)
 }
 
@@ -845,7 +998,7 @@ func (a *App) goBack() {
 	t.Anchor = ""
 	t.MultiSelect = false
 	t.pendingSelect = ""
-	t.Scroll.Y = 0
+	t.Scroll.ScrollTo(0, 0)
 	a.loadTab(t, false)
 }
 
@@ -1403,7 +1556,8 @@ func (a *App) applyTheme() {
 // accessibility preferences while honoring the app's light/dark choice.
 // The gallery palette keeps chrome warm and quiet around photographs; the
 // viewer swaps to its own neutral darkroom palette.
-func (a *App) uiTheme(c *ui.Context) *ui.Theme {
+func (a *App) uiTheme() *ui.Theme {
+	c := ui.Current()
 	if !a.themeDetected {
 		a.systemDark = c.Theme().Dark
 		a.themeDetected = true
@@ -1416,7 +1570,7 @@ func (a *App) uiTheme(c *ui.Context) *ui.Theme {
 		dark = false
 	}
 	t := galleryPalette(dark)
-	applyThemePreferences(t, c)
+	applyThemePreferences(t)
 	return t
 }
 
@@ -2424,7 +2578,7 @@ func (a *App) viewerActualSize() {
 	}
 	a.clearViewerPendingActualSize()
 	bw, bh := a.viewer.Bitmap.Size()
-	w, h := a.viewerCanvasSize(nil)
+	w, h := a.viewerCanvasSize()
 	fit := viewerFitScale(bw, bh, a.viewer.Angle, w, h)
 	if fit <= 0 {
 		return
@@ -2445,7 +2599,7 @@ func (a *App) viewerActualSizeAt(x, y, w, h float32) {
 		return
 	}
 	if w <= 0 || h <= 0 {
-		w, h = a.viewerCanvasSize(nil)
+		w, h = a.viewerCanvasSize()
 	}
 	if x < 0 || y < 0 {
 		x, y = w/2, h/2
@@ -2540,7 +2694,7 @@ func (a *App) viewerFitForDisplay() float32 {
 		return 0
 	}
 	bw, bh := a.viewer.Bitmap.Size()
-	w, h := a.viewerCanvasSize(nil)
+	w, h := a.viewerCanvasSize()
 	return viewerFitScale(bw, bh, a.viewer.Angle, w, h)
 }
 
@@ -2549,7 +2703,7 @@ func (a *App) viewerZoomAt(delta, x, y, w, h float32) {
 		return
 	}
 	if w <= 0 || h <= 0 {
-		w, h = a.viewerCanvasSize(nil)
+		w, h = a.viewerCanvasSize()
 	}
 	if !a.viewerPointInImage(x, y, w, h) {
 		return
@@ -2576,7 +2730,7 @@ func (a *App) viewerRotate(delta float32) {
 	}
 	a.clearViewerPendingActualSize()
 	a.viewer.Angle += delta
-	w, h := a.viewerCanvasSize(nil)
+	w, h := a.viewerCanvasSize()
 	a.clampViewerPan(w, h)
 	a.refresh()
 }
@@ -2590,7 +2744,7 @@ func (a *App) persist() {
 		if t.Path == "" {
 			continue
 		}
-		tabs = append(tabs, TabState{Path: t.Path, Sort: t.Sort, Desc: t.Desc, Filter: validMediaFilter(t.Filter), Scroll: float64(t.Scroll.Y)})
+		tabs = append(tabs, TabState{Path: t.Path, Sort: t.Sort, Desc: t.Desc, Filter: validMediaFilter(t.Filter), Scroll: float64(t.Scroll.Y())})
 	}
 	a.settings.Tabs = tabs
 	a.settings.ActiveTab = a.active
@@ -2826,8 +2980,8 @@ func (a *App) noteGridActivity(t *Tab) {
 	if t == nil {
 		return
 	}
-	if t.Scroll.Y != a.lastGridScrollY {
-		a.lastGridScrollY = t.Scroll.Y
+	if t.Scroll.Y() != a.lastGridScrollY {
+		a.lastGridScrollY = t.Scroll.Y()
 		a.lastGridActivity = time.Now()
 	}
 }
