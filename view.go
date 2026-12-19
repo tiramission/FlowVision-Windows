@@ -119,7 +119,7 @@ func (a *App) shell() {
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
 				a.titleBar()
 				a.toolbar()
-				a.legacy(a.content)
+				a.content()
 				a.statusBar()
 			})
 		})
@@ -1693,33 +1693,46 @@ func sortKey(label string) string {
 }
 
 func (a *App) content() {
-	tab := a.tab()
-	if tab == nil {
-		emptyState(lucide.FolderOpen(), "没有打开的文件夹", "", func() {
-			components.Button("选择文件夹", components.ButtonPrimary).OnClick(a.pickFolder)
-		})
-		return
-	}
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	switch {
-	case tab.Loading:
+	ui.DynamicOn(a.memo(func() int {
+		if t := a.tab(); t != nil {
+			return t.ID
+		}
+		return -1
+	}).Get, func(id int) {
+		tab := a.tab()
+		if tab == nil || id < 0 {
+			emptyState(lucide.FolderOpen(), "没有打开的文件夹", "", func() {
+				components.Button("选择文件夹", components.ButtonPrimary).OnClick(a.pickFolder)
+			})
+			return
+		}
+		a.contentFor(tab)
+	})
+}
+
+// contentFor is the body below the toolbar for one tab: loading, an error, the
+// empty states, or the grid. Each is a branch on the tab's state.
+func (a *App) contentFor(tab *Tab) {
+	ui.Show(a.memo(func() bool { return tab.Loading }), func() {
 		loadingState()
-	case tab.Err != "":
+	})
+	ui.Show(a.memo(func() bool { return !tab.Loading && tab.Err != "" }), func() {
 		ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
 			components.Icon(lucide.ImageOff()).Style(s.Width(30), s.Height(30), s.TextColor(s.Palette.TextMuted))
-			components.Text(tab.Err).TextColor(s.Palette.Text).MaxWidth(520).Center()
+			components.Text(a.memo(func() string { return tab.Err })).TextColor(s.Palette.Text).MaxWidth(520).Center()
 			components.Button("重试", components.ButtonSecondary).OnClick(func() { a.loadTab(tab, false) })
 		})
-	case len(tab.Items) == 0:
+	})
+	ui.Show(a.memo(func() bool { return !tab.Loading && tab.Err == "" && len(tab.Items) == 0 }), func() {
 		a.emptyBrowseState(tab)
-	default:
+	})
+	ui.Show(a.memo(func() bool { return !tab.Loading && tab.Err == "" && len(tab.Items) > 0 }), func() {
 		a.gridView(tab)
-	}
+	})
 }
 
 func (a *App) emptyBrowseState(tab *Tab) {
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if tab.Query != "" {
+	ui.Show(a.memo(func() bool { return tab.Query != "" }), func() {
 		emptyState(lucide.SearchX(), "没有匹配的内容", "换个关键词，或清除当前筛选后再看。", func() {
 			ui.Row().Style(s.Gap(8), s.Justify(s.Center)).Children(func() {
 				components.Button("清除搜索", components.ButtonSecondary).OnClick(func() {
@@ -1727,36 +1740,41 @@ func (a *App) emptyBrowseState(tab *Tab) {
 					tab.refilter()
 					a.refresh()
 				})
-				if tab.Filter != "all" {
+				ui.Show(a.memo(func() bool { return tab.Filter != "all" }), func() {
 					components.Button("显示全部", components.ButtonSecondary).OnClick(func() {
 						a.setMediaFilter(tab, "all")
 					})
-				}
+				})
 			})
 		})
-		return
-	}
-	if tab.Filter == "image" || tab.Filter == "video" || tab.Filter == "view" {
-		kind := "图片"
-		icon := lucide.Images()
-		switch tab.Filter {
-		case "video":
-			kind, icon = "视频", lucide.Video()
-		case "view":
-			kind, icon = "媒体", lucide.Images()
-		}
-		emptyState(icon, "没有可显示的"+kind, "当前仅展示"+kind+"；文件夹仍会保留，方便继续导航。", func() {
-			components.Button("显示全部", components.ButtonSecondary).OnClick(func() {
-				a.setMediaFilter(tab, "all")
+	})
+	ui.Show(a.memo(func() bool {
+		return tab.Query == "" && (tab.Filter == "image" || tab.Filter == "video" || tab.Filter == "view")
+	}), func() {
+		ui.DynamicOn(a.memo(func() string { return tab.Filter }).Get, func(filter string) {
+			kind, icon := "图片", lucide.Images()
+			switch filter {
+			case "video":
+				kind, icon = "视频", lucide.Video()
+			case "view":
+				kind, icon = "媒体", lucide.Images()
+			}
+			emptyState(icon, "没有可显示的"+kind, "当前仅展示"+kind+"；文件夹仍会保留，方便继续导航。", func() {
+				components.Button("显示全部", components.ButtonSecondary).OnClick(func() {
+					a.setMediaFilter(tab, "all")
+				})
 			})
 		})
-		return
-	}
-	emptyState(lucide.Images(), "此文件夹没有可显示的内容", "把图片、视频或文件夹拖进来，或选择其他文件夹。", func() {
-		ui.Row().Style(s.Gap(8), s.Justify(s.Center)).Children(func() {
-			components.Button("选择文件夹", components.ButtonSecondary).OnClick(a.pickFolder)
-			components.Button("重新读取", components.ButtonSecondary).OnClick(func() {
-				a.loadTab(tab, false)
+	})
+	ui.Show(a.memo(func() bool {
+		return tab.Query == "" && tab.Filter != "image" && tab.Filter != "video" && tab.Filter != "view"
+	}), func() {
+		emptyState(lucide.Images(), "此文件夹没有可显示的内容", "把图片、视频或文件夹拖进来，或选择其他文件夹。", func() {
+			ui.Row().Style(s.Gap(8), s.Justify(s.Center)).Children(func() {
+				components.Button("选择文件夹", components.ButtonSecondary).OnClick(a.pickFolder)
+				components.Button("重新读取", components.ButtonSecondary).OnClick(func() {
+					a.loadTab(tab, false)
+				})
 			})
 		})
 	})

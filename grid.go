@@ -185,60 +185,60 @@ func (g gridLayout) nearestFrom(i int, dx, dy float32) int {
 	return best
 }
 
+// gridLayoutFor returns the waterfall layout of the tab, recomputed on every
+// revision and waking its readers only when the layout itself changed.
+func (a *App) gridLayoutFor(tab *Tab, width *ui.Memo[float32]) *ui.Memo[gridLayout] {
+	return ui.NewMemoFunc(func() gridLayout {
+		a.viewRev.Get()
+		return buildWaterfall(tab.Items, width.Get(), a.settings.ThumbSize, a.settings.GridGap, a.settings.ShowCardNames)
+	}, sameGridLayout)
+}
+
+func sameGridLayout(x, y gridLayout) bool {
+	if len(x.Cells) != len(y.Cells) || x.TotalH != y.TotalH || x.Width != y.Width ||
+		x.Cols != y.Cols || x.Gap != y.Gap || x.Captions != y.Captions {
+		return false
+	}
+	for i := range x.Cells {
+		p, q := x.Cells[i], y.Cells[i]
+		if p.It != q.It || p.X != q.X || p.Y != q.Y || p.W != q.W || p.ImgH != q.ImgH || p.CardH != q.CardH {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *App) gridView(tab *Tab) {
 	c := ui.Current()
-	th := c.Theme()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	sz := c.Size().Peek()
-	windowW, windowH := sz.Width, sz.Height
-	width := windowW
-	if a.sidebar {
-		width -= a.sidebarLayoutWidth(windowW)
-	}
-	width -= 32
-	if width < 120 {
-		width = 120
-	}
-	// Reading the scroll offset here is what tells the background fill whether
-	// the user is moving; it has to run before the frame that uses it.
-	a.noteGridActivity(tab)
-	layout := buildWaterfall(tab.Items, width, a.settings.ThumbSize, a.settings.GridGap, a.settings.ShowCardNames)
-	viewTop := tab.Scroll.Y()
-	viewBottom := viewTop + windowH
-	viewCenter := viewTop + windowH/2
-	a.thumbFrame++
-	frame := a.thumbFrame
-	for _, cell := range layout.Cells {
-		if cell.Y+cell.height() < viewTop-160 || cell.Y > viewBottom+160 {
-			continue
+	width := a.memo(func() float32 {
+		w := c.Size().Get().Width
+		if a.sidebar {
+			w -= a.sidebarLayoutWidth(w)
 		}
-		if cell.It.Kind == "image" || cell.It.Kind == "video" {
-			cardCenter := cell.Y + cell.height()/2
-			a.ensureThumb(cell.It, a.settings.ThumbSize, math.Abs(float64(cardCenter-viewCenter)), frame)
+		w -= 32
+		if w < 120 {
+			w = 120
 		}
-	}
-	a.endThumbFrame(frame)
-	a.pumpThumbPrefetch(tab)
+		return w
+	})
+	layout := a.gridLayoutFor(tab, width)
 
 	scroll := ui.ScrollView().Key("media-grid-scroll").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(0)).TrackScroll(tab.Scroll)
 	scroll.Children(func() {
 		// Keep the hit-test box at least as tall as the viewport so a
-		// secondary click below the last row still reaches the grid's
-		// context menu instead of falling through to the scroll surface.
-		contentH := layout.TotalH
-		if minH := windowH - titleBarHeight - toolbarHeight - bottomBarHeight - 32; contentH < minH {
-			contentH = minH
-		}
-		// TODO(mygo 1.0): .Height(contentH) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		box := ui.Box().Key("media-grid").Style(s.Height(contentH)).Focusable().Role(ui.RoleList).
-			Label(fmt.Sprintf("%s，%d 项", tab.Name, len(tab.Items)))
-		// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
+		// secondary click below the last row still reaches the grid's context
+		// menu instead of falling through to the scroll surface.
+		box := ui.Box().Key("media-grid").
+			Style(s.Height(func() float32 {
+				minH := c.Size().Get().Height - titleBarHeight - toolbarHeight - bottomBarHeight - 32
+				if h := layout.Get().TotalH; h > minH {
+					return h
+				}
+				return minH
+			})).
+			Focusable().Role(ui.RoleList).
+			Label(a.memo(func() string { return fmt.Sprintf("%s，%d 项", tab.Name, len(tab.Items)) }))
 		box.Ref(&a.gridFocusHandle)
-		if a.gridMenuRefocus {
-			a.gridMenuRefocus = false
-			// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
-			box.Focus()
-		}
 		box.OnFileDragOver(func(over bool) {
 			a.gridDragOver = over
 			a.refresh()
@@ -250,15 +250,11 @@ func (a *App) gridView(tab *Tab) {
 			}
 		})
 
-		// The pointer is read while the view builds, not in the Draw callback:
-		// read there it only repaints the last frame's elements, so the hover
-		// mark and the name pill appeared only when something else asked for a
-		// frame, as scrolling did. Built here, the pointer coming over a tile
-		// rebuilds the view and the tile lights up at once.
-		hover := a.gridHover
+		// The hover index is kept on the app so a redraw reads the same value;
+		// a move that changes it asks for a revision.
 		box.OnPointerMove(func(x, y float32) {
 			idx := -1
-			if i, ok := layout.hit(x, y); ok {
+			if i, ok := layout.Peek().hit(x, y); ok {
 				idx = i
 			}
 			if idx != a.gridHover {
@@ -267,23 +263,29 @@ func (a *App) gridView(tab *Tab) {
 			}
 		})
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
-			a.drawGrid(p, r, layout, th, hover)
+			a.drawGrid(p, r, layout.Peek(), p.Theme(), a.gridHover)
 			if a.gridDragOver {
 				p.Fill(r, s.Palette.Selection, 10)
 			}
 		})
+		// The canvas follows the revision: selection, hover, a thumbnail
+		// arriving or a stretched card repaint the grid in place.
+		ui.Effect(func() {
+			a.viewRev.Get()
+			layout.Get()
+			box.Repaint()
+		})
 
 		// The pointer is in the content box's coordinates, which include the
 		// scroll offset, so hit testing needs no adjustment.
-		// TODO(mygo 1.0): this handler changes a.gridMenuOpen, tab.MultiSelect, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		box.OnPointer(func(ev ui.PointerEvent) {
 			if ev.Kind != ui.PointerRelease || ev.Button != 0 {
 				return
 			}
 			a.gridMenuOpen = false
 			x, y := ev.X, ev.Y
-			if idx, ok := layout.hit(x, y); ok {
-				it := layout.Cells[idx].It
+			if idx, ok := layout.Peek().hit(x, y); ok {
+				it := layout.Peek().Cells[idx].It
 				mods := ev.Mods
 				switch {
 				case mods&ui.Shift != 0 && tab.Anchor != "":
@@ -309,13 +311,13 @@ func (a *App) gridView(tab *Tab) {
 		box.OnPointer(func(ev ui.PointerEvent) {
 			switch {
 			case ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks == 2:
-				if idx, ok := layout.hit(ev.X, ev.Y); ok {
-					it := layout.Cells[idx].It
+				if idx, ok := layout.Peek().hit(ev.X, ev.Y); ok {
+					it := layout.Peek().Cells[idx].It
 					a.later(func() { a.activateItem(it) })
 				}
 			case ev.Kind == ui.PointerPress && ev.Button == 1:
-				a.resolveGridContextAt(tab, layout, ev.X, ev.Y)
 				b := box.Bounds()
+				a.resolveGridContextAt(tab, layout.Peek(), ev.X, ev.Y)
 				a.openGridMenu(b.X+ev.X, b.Y+ev.Y, false)
 			}
 		})
@@ -323,7 +325,7 @@ func (a *App) gridView(tab *Tab) {
 		openKeyboardMenu := func() {
 			a.resolveGridContextSelection(tab)
 			b := box.Bounds()
-			ax, ay := a.gridMenuKeyboardAnchor(tab, layout, b)
+			ax, ay := a.gridMenuKeyboardAnchor(tab, layout.Peek(), b)
 			a.openGridMenu(ax, ay, true)
 		}
 		box.OnShortcut(0, ui.KeyContextMenu, openKeyboardMenu)
@@ -366,35 +368,61 @@ func (a *App) gridView(tab *Tab) {
 			}
 		})
 		box.OnShortcut(ui.Shift, ui.KeyLeft, func() {
-			a.extendGridSelection(tab, layout, -1, 0)
+			a.extendGridSelection(tab, layout.Peek(), -1, 0)
 		})
 		box.OnShortcut(ui.Shift, ui.KeyRight, func() {
-			a.extendGridSelection(tab, layout, 1, 0)
+			a.extendGridSelection(tab, layout.Peek(), 1, 0)
 		})
 		box.OnShortcut(ui.Shift, ui.KeyUp, func() {
-			a.extendGridSelection(tab, layout, 0, -1)
+			a.extendGridSelection(tab, layout.Peek(), 0, -1)
 		})
 		box.OnShortcut(ui.Shift, ui.KeyDown, func() {
-			a.extendGridSelection(tab, layout, 0, 1)
+			a.extendGridSelection(tab, layout.Peek(), 0, 1)
 		})
 		box.OnShortcut(0, ui.KeyLeft, func() {
-			a.moveGridSelection(tab, layout, -1, 0)
+			a.moveGridSelection(tab, layout.Peek(), -1, 0)
 		})
 		box.OnShortcut(0, ui.KeyRight, func() {
-			a.moveGridSelection(tab, layout, 1, 0)
+			a.moveGridSelection(tab, layout.Peek(), 1, 0)
 		})
 		box.OnShortcut(0, ui.KeyUp, func() {
-			a.moveGridSelection(tab, layout, 0, -1)
+			a.moveGridSelection(tab, layout.Peek(), 0, -1)
 		})
 		box.OnShortcut(0, ui.KeyDown, func() {
-			a.moveGridSelection(tab, layout, 0, 1)
+			a.moveGridSelection(tab, layout.Peek(), 0, 1)
 		})
 		box.OnShortcut(0, ui.KeyHome, func() {
-			a.selectGridIndex(tab, layout, 0)
+			a.selectGridIndex(tab, layout.Peek(), 0)
 		})
 		box.OnShortcut(0, ui.KeyEnd, func() {
-			a.selectGridIndex(tab, layout, len(layout.Cells)-1)
+			a.selectGridIndex(tab, layout.Peek(), len(layout.Peek().Cells)-1)
 		})
+	})
+
+	// Asking for the thumbnails of the cards in view follows the same inputs
+	// the old per-frame build read: the revision, the layout, the scroll
+	// position and the window height.
+	ui.Effect(func() {
+		a.viewRev.Get()
+		l := layout.Get()
+		winH := c.Size().Get().Height
+		viewTop := tab.Scroll.Y()
+		viewBottom := viewTop + winH
+		viewCenter := viewTop + winH/2
+		a.noteGridActivity(tab)
+		a.thumbFrame++
+		frame := a.thumbFrame
+		for _, cell := range l.Cells {
+			if cell.Y+cell.height() < viewTop-160 || cell.Y > viewBottom+160 {
+				continue
+			}
+			if cell.It.Kind == "image" || cell.It.Kind == "video" {
+				cardCenter := cell.Y + cell.height()/2
+				a.ensureThumb(cell.It, a.settings.ThumbSize, math.Abs(float64(cardCenter-viewCenter)), frame)
+			}
+		}
+		a.endThumbFrame(frame)
+		a.pumpThumbPrefetch(tab)
 	})
 }
 
