@@ -62,10 +62,17 @@ func DialogOnClose(open *bool, closed func(), build func(panel ui.Element)) {
 	if open == nil {
 		return
 	}
-	DialogSignal(BindBool(open), func() {
+	sig := BindBool(open)
+	DialogSignal(sig, func() {
 		*open = false
 		if closed != nil {
 			closed()
+		}
+		// A close the app refused by opening the dialog again (a dirty draft
+		// asking first) keeps the layer as it was, rather than closing and
+		// pushing it anew over whatever opened in the meantime.
+		if *open && !sig.Peek() {
+			sig.Set(true)
 		}
 		Touch()
 	}, build)

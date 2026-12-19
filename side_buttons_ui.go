@@ -57,9 +57,9 @@ func (a *App) sideButtonSetting() {
 	ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 		a.sideDirectionRow("上一张", lucide.ArrowLeft(), "prev", th)
 		a.sideDirectionRow("下一张", lucide.ArrowRight(), "next", th)
-		if a.bindingCaptureNote != "" {
-			components.Text(a.bindingCaptureNote).FontSize(10).TextColor(s.Palette.Danger)
-		}
+		ui.Show(a.memo(func() bool { return a.bindingCaptureNote != "" }), func() {
+			components.Text(a.memo(func() string { return a.bindingCaptureNote })).FontSize(10).TextColor(s.Palette.Danger)
+		})
 		ui.Row().Style(s.Gap(8), s.Wrap(true)).Children(func() {
 			components.Button("交换方向", components.ButtonOutline).OnClick(func() {
 				a.swapSideBindings()

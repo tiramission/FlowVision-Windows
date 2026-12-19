@@ -157,12 +157,12 @@ func (a *App) shell() {
 	a.deleteModal()
 	a.errorModal()
 	a.aboutModal()
-	// The settings, help, update and remote dialogs and the task popover
-	// still rebuild per revision while they are open.
+	a.settingsModal()
+	a.settingsDiscardModal()
+	// The help, update and remote dialogs and the task popover still rebuild
+	// per revision while they are open.
 	a.legacy(func() {
 		a.tasksOverlay()
-		a.settingsModal()
-		a.settingsDiscardModal()
 		a.helpModal()
 		a.updateModal()
 		a.remoteDialog()

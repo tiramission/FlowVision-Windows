@@ -11,69 +11,84 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// settingsKey covers the settings surface's structure: the page chosen, the
+// search, the narrow layout, a shortcut being captured and the side-button
+// labels it shows. Values that only move a control (sliders, switches, number
+// fields) are bound to their widgets and left out, so dragging a slider never
+// rebuilds the dialog.
+type settingsKey struct {
+	Category, Query                string
+	Narrow                         bool
+	Capture, CaptureNote           string
+	CacheFiles                     int
+	CacheBytes                     int64
+	Prev, Next, PrevHold, NextHold SideBinding
+}
+
 // settingsModal presents the full settings catalog in the in-tree searchable
-// Settings surface. All controls bind to retained draft fields; this keeps an
-// edit alive across the rebuild that delivers its Changed notice.
+// Settings surface. All controls bind to retained draft fields; the surface
+// itself is made anew only when its own state (page, search, capture) changes.
 func (a *App) settingsModal() {
 	c := ui.Current()
-	if !a.showSettings || !a.settingsModalOpen {
-		return
-	}
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	sz := c.Size().Peek()
-	winW, winH := sz.Width, sz.Height
-	w := min(float32(880), winW-64)
-	h := min(float32(700), winH-96)
-	if w < 520 {
-		w = min(winW, 520)
-	}
-	if h < 360 {
-		h = min(winH, 360)
-	}
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep a.settingsModalOpen in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
 	components.DialogOnClose(&a.settingsModalOpen, a.requestSettingsClose, func(panel ui.Element) {
+		w := a.memo(func() float32 {
+			sz := c.Size().Get()
+			w := min(float32(880), sz.Width-64)
+			if w < 520 {
+				w = min(sz.Width, 520)
+			}
+			return w
+		})
+		h := a.memo(func() float32 {
+			sz := c.Size().Get()
+			h := min(float32(700), sz.Height-96)
+			if h < 360 {
+				h = min(sz.Height, 360)
+			}
+			return h
+		})
 		// The panel clips its own corners: the settings sidebar paints a
 		// background across its full height, and without a clip of its own it
 		// squared off the dialog's top-left corner. Its own padding is dropped:
 		// the surface runs edge to edge inside the frame.
 		panel.Key("settings-panel").Style(s.Width(w), s.Height(h), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip))
-		components.Settings(&a.settingsUI, a.settingsCategories(), components.SettingsOptions{
-			Title:             "设置",
-			SearchLabel:       "搜索设置",
-			SearchPlaceholder: "搜索设置项",
-			CategoryLabel:     "设置分类",
-			ResultsTitle:      "搜索结果",
-			EmptyText:         "没有匹配的设置",
-			CloseLabel:        "取消",
-			Narrow:            w < 700,
-			Close:             a.requestSettingsClose,
-			HeaderActions:     a.settingsHeaderActions,
-			HideSidebar:       false,
-			HideSearch:        false,
+		key := a.memo(func() settingsKey {
+			return settingsKey{
+				Category: a.settingsUI.Category, Query: a.settingsUI.Query,
+				Narrow:  w.Get() < 700,
+				Capture: a.bindingCapture, CaptureNote: a.bindingCaptureNote,
+				CacheFiles: a.cacheInfo.Files, CacheBytes: a.cacheInfo.Bytes,
+				Prev: a.draft.SidePrev, Next: a.draft.SideNext,
+				PrevHold: a.draft.SidePrevHold, NextHold: a.draft.SideNextHold,
+			}
+		})
+		ui.DynamicOn(key.Get, func(k settingsKey) {
+			components.Settings(&a.settingsUI, a.settingsCategories(), components.SettingsOptions{
+				Title:             "设置",
+				SearchLabel:       "搜索设置",
+				SearchPlaceholder: "搜索设置项",
+				CategoryLabel:     "设置分类",
+				ResultsTitle:      "搜索结果",
+				EmptyText:         "没有匹配的设置",
+				CloseLabel:        "取消",
+				Narrow:            k.Narrow,
+				Close:             a.requestSettingsClose,
+				HeaderActions:     a.settingsHeaderActions,
+				HideSidebar:       false,
+				HideSearch:        false,
+			})
 		})
 	})
-	// The X button and the modal's own Escape/backdrop handling both close the
-	// element before a callback can intervene. If a draft is pending, reopen
-	// the editor through the confirmation instead of dropping it silently.
-
 }
 
 func (a *App) settingsDiscardModal() {
-	if !a.settingsConfirm {
-		return
-	}
-	wasOpen := a.settingsConfirm
-
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep a.settingsConfirm in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	components.Dialog(&a.settingsConfirm, func(panel ui.Element) {
+	sig := a.openSignal(&a.settingsConfirm)
+	components.DialogSignal(sig, nil, func(panel ui.Element) {
 		ui.Column().Style(s.Width(450), s.Gap(11)).Children(func() {
 			dialogHeader(lucide.CircleAlert(), "放弃未保存的修改？", "本次修改不会生效。")
 			components.Text("设置尚未保存。继续编辑会保留当前草稿；放弃修改将恢复上次保存的值。").
 				FontSize(12).TextColor(s.Palette.TextMuted)
 			ui.Row().Style(s.Gap(8), s.Justify(s.End)).Children(func() {
-				// TODO(mygo 1.0): this handler changes a.settingsConfirm, a.settingsCloseAfter, a.settingsModalOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				components.Button("继续编辑", components.ButtonSecondary).OnClick(func() {
 					a.settingsConfirm = false
 					a.settingsCloseAfter = nil
@@ -87,19 +102,22 @@ func (a *App) settingsDiscardModal() {
 			})
 		})
 	})
-	// Dismissing the warning with Escape or a backdrop click keeps editing.
-	// Any follow-up that was queued before the warning (such as opening help)
-	// must not fire later from the retained draft.
-	if wasOpen && !a.settingsConfirm && a.showSettings && a.settingsModalOpen {
-		a.settingsCloseAfter = nil
-	}
 	// Escape or a backdrop click on the confirmation returns to the editor,
-	// which is the safe outcome: the draft stays alive.
-	if !a.settingsConfirm && a.showSettings && !a.settingsModalOpen {
+	// which is the safe outcome: the draft stays alive, and a follow-up queued
+	// before the warning must not fire later from the retained draft.
+	ui.Watch(sig.Get, func(v, prev bool) {
+		if v == prev || v {
+			return
+		}
+		if !a.showSettings {
+			return
+		}
 		a.settingsCloseAfter = nil
-		a.settingsModalOpen = true
-		a.refresh()
-	}
+		if !a.settingsModalOpen {
+			a.settingsModalOpen = true
+			a.refresh()
+		}
+	})
 }
 
 func (a *App) settingsHeaderActions() {
@@ -111,14 +129,13 @@ func (a *App) settingsHeaderActions() {
 	// TODO(mygo 1.0): .Gap(th.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	// TODO(mygo 1.0): .Margin(-th.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(s.AlignSelf(s.Center), s.NoShrink(true), s.Gap(th.Space(2)), s.Margin(-th.Space(1.5), 0, 0, 0)).Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if a.settingsDirty() {
+		ui.Show(a.memo(func() bool { return a.settingsDirty() }), func() {
 			// Badge opts itself into start alignment; wrap it so the action
 			// row can center it with the buttons.
 			ui.Row().Style(s.AlignSelf(s.Center), s.NoShrink(true)).Children(func() {
 				components.Badge("未保存", components.BadgeOptions{Tone: components.BadgeWarning})
 			})
-		}
+		})
 		components.Button("恢复默认", components.ButtonGhost).OnClick(func() {
 			a.resetSettingsDraft()
 		})
@@ -413,7 +430,7 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 										Disabled(!a.draft.ThumbPrefetch)
 									components.Text("张不补载").FontSize(11).TextColor(s.Palette.TextMuted)
 									ui.Spacer()
-									components.Text(a.prefetchMaxHint()).FontSize(10.5).
+									components.Text(a.memo(a.prefetchMaxHint)).FontSize(10.5).
 										TextColor(s.Palette.TextMuted.Alpha(.85)).SingleLine()
 								})
 							},
@@ -425,25 +442,28 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Leading:     settingsIcon(lucide.HardDrive()),
 							Stacked:     true,
 							Build: func() {
-								limit := float64(a.draft.CacheLimitMB) * 1024 * 1024
-								ratio := 0.0
-								if limit > 0 {
-									ratio = float64(a.cacheInfo.Bytes) / limit
-								}
+								ratio := a.memo(func() float64 {
+									limit := float64(a.draftCacheLimit) * 1024 * 1024
+									if limit <= 0 {
+										return 0
+									}
+									return float64(a.cacheInfo.Bytes) / limit
+								})
 								ui.Column().Style(s.Width(340), s.Gap(6)).Children(func() {
 									ui.Row().Style(s.Gap(8)).Children(func() {
 										components.NumberInput(&a.draftCacheLimit, 200, 20000, 100).
 											Label("缓存上限（MB）").Width(150)
 										components.Text("MB").FontSize(10.5).TextColor(s.Palette.TextMuted)
 										ui.Spacer()
-										components.Text(fmt.Sprintf("已用 %d%%", int(math.Round(min(ratio, 1)*100)))).
-											FontSize(10.5).TextColor(s.Palette.TextMuted)
+										components.Text(a.memo(func() string {
+											return fmt.Sprintf("已用 %d%%", int(math.Round(min(ratio.Get(), 1)*100)))
+										})).FontSize(10.5).TextColor(s.Palette.TextMuted)
 									})
-									components.Progress(ratio).Label("缓存占用率").Style(s.Height(3))
-									if ratio > 1 {
+									components.ProgressMemo(ratio).Label("缓存占用率").Style(s.Height(3))
+									ui.Show(a.memo(func() bool { return ratio.Get() > 1 }), func() {
 										components.Text("已超过上限，下次启动或浏览时会清理旧缩略图。").
 											FontSize(10).TextColor(s.Palette.Danger)
-									}
+									})
 								})
 							},
 						},
@@ -537,7 +557,7 @@ func (a *App) viewerHoldZoomSetting() {
 	sel := components.Select(&a.draft.ViewerHoldZoom)
 	sel.Trigger.Width(180).Label("长按左键")
 	sel.Trigger.Children(func() {
-		components.Text(viewerHoldZoomName(a.draft.ViewerHoldZoom)).SingleLine()
+		components.Text(a.memo(func() string { return viewerHoldZoomName(a.draft.ViewerHoldZoom) })).SingleLine()
 	})
 	sel.Arrow()
 	sel.Popup(func(panel ui.Element) {
@@ -555,7 +575,7 @@ func (a *App) viewerHoldFitSetting() {
 	sel := components.Select(&a.draft.ViewerHoldFit)
 	sel.Trigger.Width(180).Label("长按右键")
 	sel.Trigger.Children(func() {
-		components.Text(viewerHoldFitName(a.draft.ViewerHoldFit)).SingleLine()
+		components.Text(a.memo(func() string { return viewerHoldFitName(a.draft.ViewerHoldFit) })).SingleLine()
 	})
 	sel.Arrow()
 	sel.Popup(func(panel ui.Element) {
@@ -595,7 +615,7 @@ func (a *App) themeSetting() {
 	sel := components.Select(&a.draftTheme)
 	sel.Trigger.Width(180).Label("主题")
 	sel.Trigger.Children(func() {
-		components.Text(themeName(a.draftTheme)).SingleLine()
+		components.Text(a.memo(func() string { return themeName(a.draftTheme) })).SingleLine()
 	})
 	sel.Arrow()
 	sel.Popup(func(panel ui.Element) {
@@ -613,7 +633,7 @@ func (a *App) sortSetting() {
 	sel := components.Select(&a.draftSort)
 	sel.Trigger.Width(160).Label("排序方式")
 	sel.Trigger.Children(func() {
-		components.Text(sortLabel(a.draftSort)).SingleLine()
+		components.Text(a.memo(func() string { return sortLabel(a.draftSort) })).SingleLine()
 	})
 	sel.Arrow()
 	sel.Popup(func(panel ui.Element) {
@@ -635,8 +655,9 @@ func (a *App) settingsSlider(value *float64, lo, hi, step float64, label, unit s
 		// TODO(mygo 1.0): .BorderColor(s.Palette.Border.Alpha(.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(58), s.Height(22), s.Radius(7), s.Background(s.Palette.Background.Alpha(.55)), s.BorderWidth(1), s.BorderColor(s.Palette.
 			Border.Alpha(.4)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			components.Text(fmt.Sprintf("%d %s", int(math.Round(*value)), unit)).
-				FontSize(10.5).FontWeight(500).TextColor(s.Palette.TextMuted)
+			components.Text(a.memo(func() string {
+				return fmt.Sprintf("%d %s", int(math.Round(*value)), unit)
+			})).FontSize(10.5).FontWeight(500).TextColor(s.Palette.TextMuted)
 		})
 	})
 }

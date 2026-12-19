@@ -15,22 +15,43 @@ func Progress(value float64) Control {
 	value = progressValue(value)
 	e := ui.Box().Style(s.Height(t.Space(1.5)), s.Width(s.Fill)).Role(ui.RoleProgress).Range(0, 1, value)
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
-		if r.W <= 0 || r.H <= 0 {
-			return
-		}
-		rad := r.H / 2
-		p.Fill(r, s.Palette.Border, rad)
-		x, w := r.X, r.W*float32(value)
-		if value < 0 {
-			phase := progressPhase(p)
-			w = r.W * 0.3
-			x = r.X + (r.W-w)*float32((1-math.Cos(phase*2*math.Pi))/2)
-		}
-		if w > 0 {
-			p.Clip(r, rad, func() { p.Fill(ui.Rect{X: x, Y: r.Y, W: w, H: r.H}, s.Palette.Accent, rad) })
-		}
+		drawProgressBar(p, r, value)
 	})
 	return C(e)
+}
+
+// ProgressMemo is Progress following a memo of its value: the bar repaints
+// when the memo changes, without remaking the element.
+func ProgressMemo(value *ui.Memo[float64]) Control {
+	c := ui.Current()
+	t := c.Theme()
+	v := progressValue(value.Peek())
+	e := ui.Box().Style(s.Height(t.Space(1.5)), s.Width(s.Fill)).Role(ui.RoleProgress).Range(0, 1, v)
+	e.Draw(func(p *ui.Painter, r ui.Rect) {
+		drawProgressBar(p, r, progressValue(value.Peek()))
+	})
+	ui.Effect(func() {
+		_ = value.Get()
+		e.Repaint()
+	})
+	return C(e)
+}
+
+func drawProgressBar(p *ui.Painter, r ui.Rect, value float64) {
+	if r.W <= 0 || r.H <= 0 {
+		return
+	}
+	rad := r.H / 2
+	p.Fill(r, s.Palette.Border, rad)
+	x, w := r.X, r.W*float32(value)
+	if value < 0 {
+		phase := progressPhase(p)
+		w = r.W * 0.3
+		x = r.X + (r.W-w)*float32((1-math.Cos(phase*2*math.Pi))/2)
+	}
+	if w > 0 {
+		p.Clip(r, rad, func() { p.Fill(ui.Rect{X: x, Y: r.Y, W: w, H: r.H}, s.Palette.Accent, rad) })
+	}
 }
 
 // ProgressRing creates a circular progress indicator with the same value
