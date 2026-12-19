@@ -462,6 +462,10 @@ type App struct {
 	// pointerDown says a press is in progress: the tree is not remade until it
 	// lifts, so the control that captured the pointer keeps it.
 	pointerDown bool
+	// treeExpanded is the sidebar tree's expanded set. It outlives a rebuild,
+	// so a click on an arrow keeps the row open instead of being undone by the
+	// next build making a fresh set.
+	treeExpanded     *ui.Set[string]
 	lastGridActivity time.Time
 	// Background fill of the active folder. It is bound to (tab, Gen), so a
 	// tab switch or a new listing drops whatever is still queued.
@@ -690,6 +694,9 @@ func (a *App) later(fn func()) {
 	building := a.buildingView
 	a.viewMu.Unlock()
 	if !building {
+		// A command queued from a handler runs now: nothing else will come for
+		// it, since the view is not being made.
+		a.runPending()
 		a.refresh()
 	}
 }

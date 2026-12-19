@@ -185,7 +185,7 @@ func TestViewerStatusFadesAndComesBack(t *testing.T) {
 
 	// Quiet for longer than the linger: the picture gets the screen back.
 	a.viewerStatusUntil = time.Now().Add(-time.Second)
-	tt.Frame()
+	refreshFrame(a, tt)
 	if tt.HasText("大图") || tt.HasText("预取") {
 		t.Fatalf("the readouts stayed after the linger: %q", tt.Texts())
 	}
@@ -199,7 +199,7 @@ func TestViewerStatusFadesAndComesBack(t *testing.T) {
 
 	// A finished preload does the same.
 	a.viewerStatusUntil = time.Now().Add(-time.Second)
-	tt.Frame()
+	refreshFrame(a, tt)
 	if tt.HasText("预取") {
 		t.Fatal("the readouts did not fade a second time")
 	}
@@ -209,7 +209,7 @@ func TestViewerStatusFadesAndComesBack(t *testing.T) {
 		delete(a.viewerPreload, key)
 	}
 	a.viewerPreloadMu.Unlock()
-	tt.Frame()
+	refreshFrame(a, tt)
 	if !tt.HasText("预取 前0/2 后0/2") {
 		t.Fatalf("a preload change did not reveal the readouts: %q", tt.Texts())
 	}

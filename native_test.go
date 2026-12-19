@@ -695,6 +695,9 @@ func TestNativeGridContextMenu(t *testing.T) {
 	if err := tt.Click("显示信息"); err != nil {
 		t.Fatal(err)
 	}
+	// The click queues the command; the frame applies the request and the one
+	// after it runs the queue.
+	tt.Frame()
 	tt.Frame()
 	tt.Frame()
 	if !a.viewer.Open {

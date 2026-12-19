@@ -53,13 +53,18 @@ func DialogOnClose(open *bool, closed func(), build func(panel ui.Element)) {
 	// it; the app's flag follows, so its own check for "closed" sees it. A
 	// Watch rather than a read: the close happens in a handler, after this
 	// build.
-	ui.Watch(sig.Get, func(v, _ bool) {
-		if *open != v {
-			*open = v
-			if !v && closed != nil {
-				closed()
-			}
-			Touch()
+	// The app's flag is the truth until the dialog closes itself: only then is
+	// the signal ahead of it. A rebuild makes a new Watch whose first value is
+	// the signal's current one, which must not overwrite a flag the app set
+	// afterwards, so the write is one-way from the close.
+	ui.Watch(sig.Get, func(v, prev bool) {
+		if v == prev || v {
+			return
 		}
+		*open = false
+		if closed != nil {
+			closed()
+		}
+		Touch()
 	})
 }
