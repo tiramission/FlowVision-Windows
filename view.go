@@ -103,13 +103,6 @@ func (a *App) openSignal(p *bool) *ui.Signal[bool] {
 	return sig
 }
 
-// perRevision rebuilds a region on every revision. It is for regions whose
-// content is a mix of derived text, side effects and layout that is not worth
-// binding one value at a time, such as a dialog's body while it is open.
-func (a *App) perRevision(build func()) {
-	ui.DynamicOn(func() int { return a.viewRev.Get() }, func(int) { build() })
-}
-
 // memoS is memo for a slice, equal deciding whether it changed.
 func (a *App) memoS[T any](fn func() []T, equal func(a, b []T) bool) *ui.Memo[[]T] {
 	return ui.NewMemoFunc(func() []T {

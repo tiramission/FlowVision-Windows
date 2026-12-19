@@ -403,7 +403,6 @@ func (a *App) viewerChrome(th *ui.Theme) {
 		k := viewerChromeKey{
 			StepBusy: a.viewer.StepBusy, StepTarget: a.viewer.StepTarget,
 			Immersive: a.viewerImmersive(), ChromeVisible: a.viewer.ChromeVisible,
-			ShowInfo: a.viewer.ShowInfo,
 		}
 		if it == nil {
 			k.ItemNil = true
@@ -417,52 +416,40 @@ func (a *App) viewerChrome(th *ui.Theme) {
 	})
 	ui.DynamicOn(key.Get, func(k viewerChromeKey) {
 		it := a.viewer.Item
-		// The bars carry derived labels, the status fade's side effect and the
-		// control layout, so they follow the revision; the canvas and the info
-		// panel below are bound and keep their place.
-		a.perRevision(func() {
-			it := a.viewer.Item
-			immersive := a.viewerImmersive()
-			if immersive {
-				// The viewer fills the host window. Its title and controls are
-				// transient overlays, never a Win32 fullscreen transition.
-				if a.viewer.ChromeVisible {
-					a.viewerHeader(it, th, true)
-				}
-			} else {
-				a.viewerHeader(it, th, false)
-			}
-			_ = immersive
-		})
+		// Only the shape is decided here: which bars exist, and whether the
+		// canvas shares the row with the info panel. Everything inside them is
+		// bound, so a zoom, a step or a playing video never remakes them.
 		if k.Immersive {
+			// The viewer fills the host window. Its title and controls are
+			// transient overlays, never a Win32 fullscreen transition.
+			ui.Show(a.memo(func() bool { return a.viewer.ChromeVisible }), func() {
+				a.viewerHeader(it, th, true)
+			})
 			a.viewerCanvas(it, th)
+			ui.Show(a.memo(func() bool { return a.viewer.ChromeVisible }), func() {
+				a.viewerFooter(it, th, true)
+			})
+			ui.Show(a.memo(func() bool { return !a.viewer.ChromeVisible }), func() {
+				// The controls are gone; the readouts are not.
+				a.viewerReadoutStrip(th)
+			})
 		} else {
+			a.viewerHeader(it, th, false)
 			ui.Row().Style(s.Grow(1)).Children(func() {
 				a.viewerCanvas(it, th)
-				if k.ShowInfo && it != nil {
-					a.viewerInfoPanel(it, th)
-				}
+				// The panel appears beside the canvas without remaking either:
+				// it is a branch of its own, not part of the viewer's shape.
+				ui.Show(a.memo(func() bool { return a.viewer.ShowInfo }), func() {
+					a.viewerInfoPanel(a.viewer.Item, th)
+				})
 			})
+			a.viewerFooter(it, th, false)
 		}
-		a.perRevision(func() {
-			it := a.viewer.Item
-			if a.viewerImmersive() {
-				if a.viewer.ChromeVisible {
-					a.viewerFooter(it, th, true, false)
-				} else {
-					// The controls are gone; the readouts are not.
-					a.viewerFooter(it, th, true, true)
-				}
-				return
-			}
-			a.viewerFooter(it, th, false, false)
-		})
 		a.viewerShortcuts(it)
 	})
 }
 
 func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
-	t := a.tab()
 	bar := ui.Row().Style(s.Height(50), s.Padding(8, 14, 8, 14), s.Gap(8))
 	if floating {
 		bar.Style(
@@ -478,7 +465,8 @@ func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
 			// A cross-folder step in flight: the header says what is opening
 			// instead of which picture is showing.
 			components.Icon(lucide.FolderOpen()).Style(s.Width(15), s.Height(15), s.TextColor(th.TextMuted))
-			components.Text("正在打开 " + a.viewer.StepTarget + "…").FontSize(13.5).FontWeight(600).SingleLine().Ellipsis("…")
+			components.Text(a.memo(func() string { return "正在打开 " + a.viewer.StepTarget + "…" })).
+				FontSize(13.5).FontWeight(600).SingleLine().Ellipsis("…")
 			return
 		}
 		icon := lucide.Image()
@@ -494,58 +482,107 @@ func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
 		}
 		title.Children(func() {
 			components.Text(it.Name).FontSize(13.5).FontWeight(600).SingleLine().Ellipsis("…")
-			if t != nil {
-				pos, total := viewerMediaPosition(t.Items, a.viewer.Item)
-				if total == 0 {
-					pos, total = a.viewer.Index+1, len(t.Items)
-				}
-				if total > 0 {
-					components.Text(fmt.Sprintf("%d / %d", pos, total)).
-						FontSize(10).TextColor(th.TextMuted)
-				}
-			}
+			ui.Show(a.memo(func() bool { return a.viewerPositionLabel() != "" }), func() {
+				components.Text(a.memo(a.viewerPositionLabel)).
+					FontSize(10).TextColor(th.TextMuted)
+			})
 		})
 		// Starring from the viewer is the natural place for it: the photo is
 		// open, and the grid may be scrolled far away from it.
-		starLabel := "收藏 (Space)"
-		starIcon := lucide.Star()
-		if a.isFavorite(it.Path) {
-			starLabel = "取消收藏 (Space)"
-			starIcon = lucide.StarOff()
-		}
-		star := components.IconButton(starIcon, starLabel, components.IconButtonPlain)
-		if a.isFavorite(it.Path) {
-			star = star.Style(s.TextColor(th.Accent))
-		}
+		starred := a.memo(func() bool { return a.isFavorite(it.Path) })
+		starLabel := a.memo(func() string {
+			if starred.Get() {
+				return "取消收藏 (Space)"
+			}
+			return "收藏 (Space)"
+		})
+		star := ui.ButtonBase().Label(starLabel).Style(
+			s.Width(32), s.Height(32), s.Radius(th.Radius),
+			s.TextColor(func() s.Color {
+				if starred.Get() {
+					return th.Accent
+				}
+				return th.TextMuted
+			}),
+			s.Hover(s.Background(s.Palette.Text.Alpha(0.08))),
+			s.Pressed(s.Background(s.Palette.Text.Alpha(0.14))),
+		)
+		star.Children(func() {
+			ui.Show(starred, func() {
+				components.Icon(lucide.StarOff()).Style(s.Width(16), s.Height(16))
+			}, func() {
+				components.Icon(lucide.Star()).Style(s.Width(16), s.Height(16))
+			})
+		})
+		star.Tooltip("收藏或取消收藏当前文件")
 		star.OnClick(func() {
 			item := it
 			a.later(func() { a.toggleViewerFavorite(item) })
 		})
 		if !floating {
-			infoLabel := "显示信息 (I)"
-			if a.viewer.ShowInfo {
-				infoLabel = "隐藏信息 (I)"
-			}
-			info := components.IconButton(lucide.Info(), infoLabel, components.IconButtonPlain)
-			if a.viewer.ShowInfo {
-				info = info.Style(s.TextColor(th.Accent))
-			}
-			info.OnClick(func() {
-				a.viewerToggleInfo()
+			showing := a.memo(func() bool { return a.viewer.ShowInfo })
+			info := ui.ButtonBase().Label(a.memo(func() string {
+				if showing.Get() {
+					return "隐藏信息 (I)"
+				}
+				return "显示信息 (I)"
+			})).Style(
+				s.Width(32), s.Height(32), s.Radius(th.Radius),
+				s.TextColor(func() s.Color {
+					if showing.Get() {
+						return th.Accent
+					}
+					return th.TextMuted
+				}),
+				s.Hover(s.Background(s.Palette.Text.Alpha(0.08))),
+				s.Pressed(s.Background(s.Palette.Text.Alpha(0.14))),
+			)
+			info.Children(func() {
+				components.Icon(lucide.Info()).Style(s.Width(16), s.Height(16))
 			})
+			info.Tooltip("显示或隐藏信息面板")
+			info.OnClick(func() { a.viewerToggleInfo() })
 		}
-		immersiveLabel := "进入沉浸 (F11)"
-		immersiveIcon := lucide.Fullscreen()
-		if a.viewer.Immersive {
-			immersiveLabel = "退出沉浸 (F11)"
-			immersiveIcon = lucide.Minimize2()
-		}
-		components.IconButton(immersiveIcon, immersiveLabel, components.IconButtonPlain).OnClick(func() {
-			a.viewerToggleImmersive()
+		immersive := a.memo(func() bool { return a.viewer.Immersive })
+		immersiveBtn := ui.ButtonBase().Label(a.memo(func() string {
+			if immersive.Get() {
+				return "退出沉浸 (F11)"
+			}
+			return "进入沉浸 (F11)"
+		})).Style(
+			s.Width(32), s.Height(32), s.Radius(th.Radius), s.TextColor(th.TextMuted),
+			s.Hover(s.Background(s.Palette.Text.Alpha(0.08))),
+			s.Pressed(s.Background(s.Palette.Text.Alpha(0.14))),
+		)
+		immersiveBtn.Children(func() {
+			ui.Show(immersive, func() {
+				components.Icon(lucide.Minimize2()).Style(s.Width(16), s.Height(16))
+			}, func() {
+				components.Icon(lucide.Fullscreen()).Style(s.Width(16), s.Height(16))
+			})
 		})
+		immersiveBtn.Tooltip("进入或退出沉浸")
+		immersiveBtn.OnClick(func() { a.viewerToggleImmersive() })
 		components.IconButton(lucide.X(), "关闭查看器 (Esc)", components.IconButtonPlain).
 			OnClick(a.closeViewer)
 	})
+}
+
+// viewerPositionLabel is the "3 / 12" readout under the file name, or "" when
+// the folder is not known.
+func (a *App) viewerPositionLabel() string {
+	t := a.tab()
+	if t == nil {
+		return ""
+	}
+	pos, total := viewerMediaPosition(t.Items, a.viewer.Item)
+	if total == 0 {
+		pos, total = a.viewer.Index+1, len(t.Items)
+	}
+	if total <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d / %d", pos, total)
 }
 
 func (a *App) viewerShortcuts(it *Item) {
@@ -599,25 +636,20 @@ func (a *App) viewerShortcuts(it *Item) {
 // in the immersive layout the controls fade with the pointer, but what the
 // picture is showing and how the neighbour preload is going stay on screen.
 // It reports whether anything was drawn, so the caller can skip an empty row.
-func (a *App) viewerFooter(it *Item, th *ui.Theme, floating, compact bool) bool {
-	if it == nil {
-		// No picture to control while a cross-folder step is in flight.
-		return false
-	}
-	if compact {
-		stats := a.viewerStatusItems()
-		if len(stats) == 0 {
-			return false
-		}
-		if !a.revealViewerStatus(stats) {
-			return false
-		}
+// viewerReadoutStrip draws the resident readouts alone, over the picture, for
+// the immersive layout whose controls have faded out. It shows while one of
+// them changed recently, which is a fact about time rather than about the
+// tree, so the strip follows the revision.
+func (a *App) viewerReadoutStrip(th *ui.Theme) {
+	ui.Show(a.memo(func() bool { return a.revealViewerStatus(a.viewerStatusItems()) }), func() {
 		bar := ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Padding(0, 16, 16, 16), s.Gap(8)).PassThrough(true)
 		bar.Children(func() {
 			a.drawViewerStatsFloat(th)
 		})
-		return true
-	}
+	})
+}
+
+func (a *App) viewerFooter(it *Item, th *ui.Theme, floating bool) {
 	a.viewerStatusChrome = true
 	bar := ui.Row().Style(s.Height(52), s.Padding(8, 12, 8, 12), s.Gap(4))
 	if floating {
@@ -630,15 +662,14 @@ func (a *App) viewerFooter(it *Item, th *ui.Theme, floating, compact bool) bool 
 		bar.Style(s.Background(th.Surface), s.BorderWidth(1, 0, 0, 0), s.BorderColor(th.Border.Alpha(.55)))
 	}
 	bar.Children(func() {
-		if it.Kind == "video" {
+		ui.Show(a.memo(func() bool { return it.Kind == "video" }), func() {
 			a.viewerVideoControls(it, th)
-		} else {
+		}, func() {
 			a.viewerImageControls(th)
 			ui.Spacer()
-		}
+		})
 		a.viewerNavControls(it, th)
 	})
-	return true
 }
 
 func (a *App) viewerImageControls(th *ui.Theme) {
