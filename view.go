@@ -130,9 +130,9 @@ func (a *App) shell() {
 		// coordinates and sit above every surface.
 		a.shellHairlines()
 	})
-	// The floating bar and the overlays are still rebuilt per revision.
+	a.selectionBar()
+	// The menus and dialogs are still rebuilt per revision.
 	a.legacy(func() {
-		a.selectionBar()
 		a.gridMenuOverlay()
 		a.viewMenuOverlay()
 		a.selectMenuOverlay()
@@ -1809,87 +1809,119 @@ func emptyState(icon *ui.SVG, title, detail string, action func()) {
 // selectionBar is the floating action bar for a multi-select run. It appears
 // only in multi-select mode: a single click selects one tile for the keyboard
 // and the context menu, and a bar following every click was noise.
+// selectionBarKey is what the bar's action list depends on: one tile or
+// several, whether the folder is read-only, and whether every media file is
+// already starred.
+type selectionBarKey struct {
+	one, readOnly, allFavorite bool
+}
+
 func (a *App) selectionBar() {
 	c := ui.Current()
-	tab := a.tab()
-	if tab == nil || !tab.MultiSelect || len(tab.Selected) == 0 {
-		return
-	}
-	if a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
-		a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open {
-		return
-	}
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW := c.Size().Peek().Width
-	left := a.sidebarLayoutWidth(winW)
-	width := winW - left
-	one := tab.selectedOne()
-	n := len(tab.Selected)
-	readOnly := a.tabReadOnly()
-	allFavorited := a.selectionAllFavorited(tab)
-	favLabel, favIcon := "收藏", lucide.Star
-	if allFavorited {
-		favLabel, favIcon = "取消收藏", lucide.StarOff
-	}
-	// "Open" and "Locate" only make sense for one tile, so they disappear in a
-	// multi-selection instead of sitting there greyed out: a bar of disabled
-	// buttons reads as a broken toolbar.
-	items := make([]components.FloatingButtonGroupItem, 0, 8)
-	if one != nil {
-		items = append(items, components.FloatingButtonGroupItem{ID: "open", Label: "打开", Icon: lucide.ExternalLink})
-	}
-	items = append(items,
-		components.FloatingButtonGroupItem{ID: "favorite", Label: favLabel, Icon: favIcon},
-		components.FloatingButtonGroupItem{ID: "copy", Label: "复制路径", Icon: lucide.Copy},
-	)
-	if !readOnly {
-		if one != nil {
-			items = append(items, components.FloatingButtonGroupItem{ID: "reveal", Label: "定位", Icon: lucide.Locate})
+	ui.Show(a.memo(func() bool {
+		tab := a.tab()
+		if tab == nil || !tab.MultiSelect || len(tab.Selected) == 0 {
+			return false
 		}
-		items = append(items,
-			components.FloatingButtonGroupItem{Separator: true},
-			components.FloatingButtonGroupItem{ID: "delete", Label: "删除", Icon: lucide.Trash, Shortcut: "Delete"},
-		)
-	}
-	items = append(items, components.FloatingButtonGroupItem{ID: "clear", Label: "取消选择", Icon: lucide.X, Shortcut: "Esc"})
-	ui.Overlay(func() {
-		// TODO(mygo 1.0): .Left(left) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Row().Style(s.Position(s.Absolute), s.Left(left), s.Width(width), s.Bottom(bottomBarHeight+12), s.Height(52), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				// The count alone says how many, not what: a run of videos and a
-				// run of folders read the same. One short breakdown answers the
-				// question the actions beside it are about to act on.
-				// TODO(mygo 1.0): .BorderColor(s.Palette.Border.Alpha(.8)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				ui.Box().Style(s.Padding(9, 4), s.Radius(pillRadius), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
-					Border.Alpha(.8))).Children(func() {
-					ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-						components.Text(fmt.Sprintf("已选 %d 项", n)).FontSize(11).FontWeight(600).
-							TextColor(s.Palette.Text)
-						if detail := selectionBreakdown(tab); detail != "" {
-							components.Text(detail).FontSize(10).TextColor(s.Palette.TextMuted).SingleLine()
+		return !(a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
+			a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open)
+	}), func() {
+		ui.Overlay(func() {
+			ui.Row().Style(s.Position(s.Absolute),
+				s.Left(func() float32 { return a.sidebarLayoutWidth(c.Size().Get().Width) }),
+				s.Width(func() float32 {
+					w := c.Size().Get().Width
+					return w - a.sidebarLayoutWidth(w)
+				}),
+				s.Bottom(bottomBarHeight+12), s.Height(52), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					// The count alone says how many, not what: a run of videos
+					// and a run of folders read the same. One short breakdown
+					// answers the question the actions beside it are about to
+					// act on.
+					ui.Box().Style(s.Padding(9, 4), s.Radius(pillRadius), s.Background(s.Palette.Surface),
+						s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.8))).Children(func() {
+						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+							components.Text(a.memo(func() string {
+								n := 0
+								if tab := a.tab(); tab != nil {
+									n = len(tab.Selected)
+								}
+								return fmt.Sprintf("已选 %d 项", n)
+							})).FontSize(11).FontWeight(600).TextColor(s.Palette.Text)
+							ui.Show(a.memo(func() bool {
+								tab := a.tab()
+								return tab != nil && selectionBreakdown(tab) != ""
+							}), func() {
+								components.Text(a.memo(func() string {
+									tab := a.tab()
+									if tab == nil {
+										return ""
+									}
+									return selectionBreakdown(tab)
+								})).FontSize(10).TextColor(s.Palette.TextMuted).SingleLine()
+							})
+						})
+					})
+					ui.DynamicOn(a.memo(func() selectionBarKey {
+						tab := a.tab()
+						if tab == nil {
+							return selectionBarKey{}
+						}
+						return selectionBarKey{one: tab.selectedOne() != nil, readOnly: a.tabReadOnly(), allFavorite: a.selectionAllFavorited(tab)}
+					}).Get, func(k selectionBarKey) {
+						one := (*Item)(nil)
+						if tab := a.tab(); tab != nil {
+							one = tab.selectedOne()
+						}
+						favLabel, favIcon := "收藏", lucide.Star
+						if k.allFavorite {
+							favLabel, favIcon = "取消收藏", lucide.StarOff
+						}
+						// "Open" and "Locate" only make sense for one tile, so
+						// they disappear in a multi-selection instead of sitting
+						// there greyed out: a bar of disabled buttons reads as a
+						// broken toolbar.
+						items := make([]components.FloatingButtonGroupItem, 0, 8)
+						if k.one {
+							items = append(items, components.FloatingButtonGroupItem{ID: "open", Label: "打开", Icon: lucide.ExternalLink})
+						}
+						items = append(items,
+							components.FloatingButtonGroupItem{ID: "favorite", Label: favLabel, Icon: favIcon},
+							components.FloatingButtonGroupItem{ID: "copy", Label: "复制路径", Icon: lucide.Copy},
+						)
+						if !k.readOnly {
+							if k.one {
+								items = append(items, components.FloatingButtonGroupItem{ID: "reveal", Label: "定位", Icon: lucide.Locate})
+							}
+							items = append(items,
+								components.FloatingButtonGroupItem{Separator: true},
+								components.FloatingButtonGroupItem{ID: "delete", Label: "删除", Icon: lucide.Trash, Shortcut: "Delete"},
+							)
+						}
+						items = append(items, components.FloatingButtonGroupItem{ID: "clear", Label: "取消选择", Icon: lucide.X, Shortcut: "Esc"})
+						group := components.FloatingButtonGroup("选中项操作", components.FloatingButtonGroupRaised, ui.Horizontal, items)
+						group.OnChoose = func(id string) {
+							switch id {
+							case "open":
+								if one != nil {
+									it := one
+									a.later(func() { a.activateItem(it) })
+								}
+							case "favorite":
+								a.later(a.toggleItemFavorites)
+							case "reveal":
+								a.later(a.revealSelected)
+							case "copy":
+								a.later(a.copySelectedPath)
+							case "delete":
+								a.later(func() { a.askDelete(false) })
+							case "clear":
+								a.later(a.exitMultiSelect)
+							}
 						}
 					})
 				})
-				group := components.FloatingButtonGroup("选中项操作", components.FloatingButtonGroupRaised, ui.Horizontal, items)
-				group.OnChoose = func(id string) {
-					switch id {
-					case "open":
-						if one != nil {
-							a.later(func() { a.activateItem(one) })
-						}
-					case "favorite":
-						a.later(a.toggleItemFavorites)
-					case "reveal":
-						a.later(a.revealSelected)
-					case "copy":
-						a.later(a.copySelectedPath)
-					case "delete":
-						a.later(func() { a.askDelete(false) })
-					case "clear":
-						a.later(a.exitMultiSelect)
-					}
-				}
 			})
 		})
 	})
