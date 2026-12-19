@@ -446,7 +446,7 @@ func TestSidebarPlacesSectionIsOptional(t *testing.T) {
 		t.Fatalf("places section missing: %q", tt.Texts())
 	}
 	a.settings.ShowPlaces = false
-	tt.Frame()
+	refreshFrame(a, tt)
 	if tt.HasText("我的图片库") {
 		t.Fatalf("places section still shown: %q", tt.Texts())
 	}

@@ -9,6 +9,14 @@ import (
 // so the host can re-render. The app sets it to its refresh.
 var Touch = func() {}
 
+// touch asks the host for a frame, if a host is set: a control built by a test
+// without one simply changes the value.
+func touch() {
+	if Touch != nil {
+		Touch()
+	}
+}
+
 // Control is a ui.Element with the chainable setters the app uses.
 type Control struct {
 	ui.Element

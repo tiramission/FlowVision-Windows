@@ -36,7 +36,6 @@ func TextBox(value *string, options TextBoxOptions) *TextBoxControl {
 		if options.LeadingText != "" {
 			ui.Text(options.LeadingText).Style(s.TextColor(s.Palette.TextMuted), s.SingleLine(true))
 		}
-		var input ui.Element
 		if options.Multiline {
 			area := ui.TextArea(sig)
 			if options.ReadOnly {
@@ -44,24 +43,27 @@ func TextBox(value *string, options TextBoxOptions) *TextBoxControl {
 			}
 			area.OnChange(func() { CommitString(value, sig) })
 			box.area = area
-			input = area.Element
-		} else {
-			in := ui.TextInput(sig)
-			if options.ReadOnly {
-				in.ReadOnly(true)
-			}
-			in.OnChange(func() { CommitString(value, sig) })
-			in.OnSubmit(func() {
-				CommitString(value, sig)
-				if box.submit != nil {
-					box.submit()
-				}
-			})
-			box.in = in
-			input = in.Element
+			// Style the widget itself, not a copy of its embedded Element: the
+			// copy would be a second handle to the same node and the Ref below
+			// would not reach the editor.
+			area.Style(s.Grow(1), s.MinWidth(0))
+			box.input = area.Element
+			return
 		}
-		box.input = input
-		input.Style(s.Grow(1), s.MinWidth(0))
+		in := ui.TextInput(sig)
+		if options.ReadOnly {
+			in.ReadOnly(true)
+		}
+		in.OnChange(func() { CommitString(value, sig) })
+		in.OnSubmit(func() {
+			CommitString(value, sig)
+			if box.submit != nil {
+				box.submit()
+			}
+		})
+		box.in = in
+		in.Style(s.Grow(1), s.MinWidth(0))
+		box.input = in.Element
 	})
 	return box
 }

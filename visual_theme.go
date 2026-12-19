@@ -155,12 +155,12 @@ func drawInterfaceText(p *ui.Painter, x, y float32, s string, size float32, weig
 // right at another. Entries come from TestMeasureInkRise, which prints them for
 // the shipped font and the platform's; sizes not listed interpolate.
 var inkRiseAt = []struct{ size, rise float32 }{
-	{9, -0.16},
-	{10, -0.01},
-	{10.5, 0.08},
-	{11, 0.13},
-	{12, 0.25},
-	{13, 0.34},
+	{9, 0.390},
+	{10, 0.389},
+	{10.5, 0.460},
+	{11, 0.406},
+	{12, 0.412},
+	{13, 0.418},
 }
 
 // inkRise interpolates the measured ratio for a size.
@@ -203,6 +203,8 @@ func textCentreOffset(boxH float32, s string, size float32, weight int) float32 
 		return boxH / 2
 	}
 	// The layout gives the baseline; the ink's middle sits a little above it.
+	// RichText places a line by its top-left corner, so the offset from the
+	// box's top is where the ink's middle lands below that corner.
 	inkCentre := baseline - size*inkRise(size)
 	return boxH/2 - inkCentre
 }

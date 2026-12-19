@@ -441,9 +441,11 @@ type App struct {
 	// gridDragOver says a file drag rests over the grid, for the drop tint.
 	gridDragOver bool
 	// buildingView marks a view pass in progress, so a refresh asked for
-	// during it runs once afterwards instead of looping.
-	buildingView     bool
-	refreshPending   bool
+	// during it runs once afterwards instead of looping. Both flags are
+	// written from worker goroutines too, so they have their own lock.
+	viewMu         sync.Mutex
+	buildingView   bool
+	refreshPending bool
 	lastGridActivity time.Time
 	// Background fill of the active folder. It is bound to (tab, Gen), so a
 	// tab switch or a new listing drops whatever is still queued.
@@ -618,10 +620,13 @@ func (a *App) refresh() {
 	}
 	// A view that asks for a frame while it is being made would wake its own
 	// effect forever: the request is remembered and applied after the pass.
+	a.viewMu.Lock()
 	if a.buildingView {
 		a.refreshPending = true
+		a.viewMu.Unlock()
 		return
 	}
+	a.viewMu.Unlock()
 	if a.win != nil {
 		// A signal lives on the window's thread: a refresh from a goroutine
 		// posts the write there, as the frame's other state changes do.
@@ -635,6 +640,15 @@ func (a *App) refresh() {
 // change the collection it was built from without interrupting the loop.
 func (a *App) later(fn func()) {
 	a.pending = append(a.pending, fn)
+	// In 1.0 a handler runs between frames, so queueing alone would leave the
+	// command waiting for something else to redraw. A command queued while the
+	// view is being made runs at the end of that same pass.
+	a.viewMu.Lock()
+	building := a.buildingView
+	a.viewMu.Unlock()
+	if !building {
+		a.refresh()
+	}
 }
 
 func (a *App) runPending() {

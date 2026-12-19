@@ -9,6 +9,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// refreshFrame asks for a frame and draws it. In 1.0 a view is made once, so a
+// field written from outside a handler needs the request that the app itself
+// makes through refresh; these tests write fields directly and then step.
+func refreshFrame(a *App, tt *ui.Tester) {
+	a.refresh()
+	tt.Frame()
+}
+
 func newViewTestApp() *App {
 	s := defaultSettings()
 	s.Sidebar = false
@@ -196,7 +204,7 @@ func TestNativeSelectionAndViewerOverlay(t *testing.T) {
 	a.selectOnly("2")
 	a.viewer = Viewer{Open: true, Item: a.tab().Items[1], Zoom: 1, ShowInfo: true}
 	a.viewer.InfoReady = true
-	tt.Frame()
+	refreshFrame(a, tt)
 	if !tt.HasText("信息") {
 		t.Fatalf("viewer info missing: %q", tt.Texts())
 	}
@@ -298,7 +306,8 @@ func TestNativeToolbarSortBinding(t *testing.T) {
 	// Switching away from a descending field drops the direction, so a new
 	// field never inherits the previous one's order.
 	a.tab().Desc = true
-	tt.Frame()
+	refreshFrame(a, tt)
+	trigger, _ = tt.AccessByRole(ui.RolePopUpButton, "排序方式，再次选择同一项切换升序降序")
 	tt.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
 	tt.Frame()
 	if err := tt.Click("大小"); err != nil {

@@ -32,14 +32,10 @@ type FloatingButtonGroupItem struct {
 // FloatingButtonGroupControl reports the button chosen since the last frame.
 type FloatingButtonGroupControl struct {
 	Control
-	chosen string
-}
-
-// Clicked returns the ID of the button clicked, once.
-func (g *FloatingButtonGroupControl) Clicked() string {
-	v := g.chosen
-	g.chosen = ""
-	return v
+	// OnChoose runs with the ID of the button clicked, in the handler that
+	// clicked it: a group whose actions are commands wants them run there, not
+	// read back after a rebuild.
+	OnChoose func(id string)
 }
 
 // FloatingButtonGroup creates a bar of icon buttons with an accessible label.
@@ -90,7 +86,9 @@ func FloatingButtonGroup(label string, variant FloatingButtonGroupVariant, orien
 				btn.Tooltip(it.Label)
 			}
 			btn.OnClick(func() {
-				g.chosen = it.ID
+				if g.OnChoose != nil {
+					g.OnChoose(it.ID)
+				}
 				Touch()
 			})
 		}

@@ -99,7 +99,7 @@ func TestFillChipReportsProgress(t *testing.T) {
 	}
 
 	a.tasksOpen = true
-	tt.Frame()
+	refreshFrame(a, tt)
 	if !tt.HasText("后台任务") || !tt.HasText("取消") {
 		t.Fatalf("the running chip did not open the panel: %q", tt.Texts())
 	}

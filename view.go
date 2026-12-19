@@ -31,13 +31,27 @@ func (a *App) view() {
 	// The app changes plain fields and calls refresh, as it did when the view
 	// ran every frame. One Dynamic follows the tick, so a bump remakes the
 	// tree while the app's own state stays where it was.
+	// A refresh asked for outside a frame (a Tester has no window to post to)
+	// is applied here, before the tree that reads the tick is made.
+	a.viewMu.Lock()
+	pending := a.refreshPending
+	a.refreshPending = false
+	a.viewMu.Unlock()
+	if pending {
+		a.renderTick.Update(func(v int) int { return v + 1 })
+	}
 	ui.Dynamic(func() {
 		a.renderTick.Get()
+		a.viewMu.Lock()
 		a.buildingView = true
+		a.viewMu.Unlock()
 		defer func() {
+			a.viewMu.Lock()
 			a.buildingView = false
-			if a.refreshPending {
-				a.refreshPending = false
+			again := a.refreshPending
+			a.refreshPending = false
+			a.viewMu.Unlock()
+			if again {
 				a.renderTick.Update(func(v int) int { return v + 1 })
 			}
 		}()
@@ -1046,7 +1060,6 @@ func (a *App) toolbar() {
 		// The field is captured before the select runs, because applying the
 		// click already writes the new one into tab.Sort.
 		beforeSort := tab.Sort
-		flip, switched := false, ""
 		sortSel.Popup(func(panel ui.Element) {
 			for _, key := range []string{"name", "date", "size", "type"} {
 				key := key
@@ -1067,24 +1080,25 @@ func (a *App) toolbar() {
 					})
 				})
 				item.OnClick(func() {
+					// The select writes the new field into tab.Sort; choosing the
+					// field already in use changes nothing there, so that click
+					// is what flips the direction.
 					if key == beforeSort {
-						flip = true
-					} else {
-						switched = key
+						a.later(func() {
+							tab.Desc = !tab.Desc
+							a.persist()
+							a.loadTab(tab, true)
+						})
+						return
 					}
+					a.later(func() {
+						tab.Sort, tab.Desc = key, false
+						a.persist()
+						a.loadTab(tab, true)
+					})
 				})
 			}
 		})
-		if flip {
-			tab.Desc = !tab.Desc
-			a.persist()
-			a.loadTab(tab, true)
-		} else if switched != "" {
-			// The select wrote the new field; a field change starts ascending.
-			tab.Sort, tab.Desc = switched, false
-			a.persist()
-			a.loadTab(tab, true)
-		}
 	}
 
 	// Recursive scanning, card captions and hidden files are set-and-forget
@@ -1482,21 +1496,23 @@ func (a *App) selectionBar() {
 					})
 				})
 				group := components.FloatingButtonGroup("选中项操作", components.FloatingButtonGroupRaised, ui.Horizontal, items)
-				switch group.Clicked() {
-				case "open":
-					if one != nil {
-						a.later(func() { a.activateItem(one) })
+				group.OnChoose = func(id string) {
+					switch id {
+					case "open":
+						if one != nil {
+							a.later(func() { a.activateItem(one) })
+						}
+					case "favorite":
+						a.later(a.toggleItemFavorites)
+					case "reveal":
+						a.later(a.revealSelected)
+					case "copy":
+						a.later(a.copySelectedPath)
+					case "delete":
+						a.later(func() { a.askDelete(false) })
+					case "clear":
+						a.later(a.exitMultiSelect)
 					}
-				case "favorite":
-					a.later(a.toggleItemFavorites)
-				case "reveal":
-					a.later(a.revealSelected)
-				case "copy":
-					a.later(a.copySelectedPath)
-				case "delete":
-					a.later(func() { a.askDelete(false) })
-				case "clear":
-					a.later(a.exitMultiSelect)
 				}
 			})
 		})
