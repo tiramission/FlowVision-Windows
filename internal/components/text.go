@@ -11,8 +11,10 @@ type TextOptions struct {
 	Editable *string
 }
 
-// Text creates text inheriting the frame theme and parent font, size and color.
-func Text(value string, options ...TextOptions) Control {
+// Text creates text inheriting the frame theme and parent font, size and
+// color. value is a string, or a function, signal or memo giving one, which
+// the text then follows.
+func Text[V ui.StringValue](value V, options ...TextOptions) Control {
 	// Editing is not used by the application; ignore the option.
 	return C(ui.Text(value))
 }

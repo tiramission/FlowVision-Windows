@@ -45,31 +45,33 @@ func (t fillChipTone) color(th *ui.Theme) s.Color {
 
 // taskChip draws the fill chip. Only a running fill or a failure opens the task
 // panel: in a quiet state there is nothing to cancel and nothing to read.
-func (a *App) taskChip(th *ui.Theme) {
-	chip := a.fillChip()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if !chip.Actionable {
-		// TODO(mygo 1.0): .Background(th.Text.Alpha(.04)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Border(th.Border.Alpha(.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		box := ui.Box().Style(s.Padding(3, 9), s.Radius(999), s.Align(s.Center), s.AlignSelf(s.Center), s.Background(th.Text.Alpha(.04)), s.BorderWidth(1), s.BorderColor(th.Border.Alpha(.7)))
+func (a *App) taskChip() {
+	c := ui.Current()
+	chip := a.memo(a.fillChip)
+	label := a.memo(func() string { return chip.Get().Label })
+	tone := func() s.Color { return chip.Get().Tone.color(c.Theme()) }
+	ui.Show(a.memo(func() bool { return !chip.Get().Actionable }), func() {
+		box := ui.Box().Style(s.Padding(3, 9), s.Radius(999), s.Align(s.Center), s.AlignSelf(s.Center),
+			s.Background(func() s.Color { return c.Theme().Text.Alpha(.04) }),
+			s.BorderWidth(1), s.BorderColor(func() s.Color { return c.Theme().Border.Alpha(.7) }))
 		box.Children(func() {
-			components.Text(chip.Label).FontSize(11).TextColor(chip.Tone.color(th))
+			components.Text(label).FontSize(11).Style(s.TextColor(tone))
 		})
-		box.Tooltip(chip.Tip)
-		return
-	}
-	// TODO(mygo 1.0): .Background(th.Text.Alpha(.05)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Border(th.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderWidth(func() … {…}), s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	btn := ui.ButtonBase().Label(chip.Label).Focusable().Role(ui.RoleButton).
-		Style(s.Padding(3, 9), s.Radius(999), s.Align(s.Center), s.AlignSelf(s.Center), s.Background(th.Text.Alpha(.05)), s.BorderWidth(1), s.BorderColor(th.Border))
-	btn.Children(func() {
-		components.Text(chip.Label).FontSize(11).TextColor(chip.Tone.color(th))
+		box.Tooltip(a.memo(func() string { return chip.Get().Tip }))
 	})
-	btn.Tooltip(chip.Tip)
-	// TODO(mygo 1.0): this handler changes a.tasksOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
-	btn.OnClick(func() {
-		a.tasksOpen = !a.tasksOpen
-		a.refresh()
+	ui.Show(a.memo(func() bool { return chip.Get().Actionable }), func() {
+		btn := ui.ButtonBase().Label(label).Focusable().Role(ui.RoleButton).
+			Style(s.Padding(3, 9), s.Radius(999), s.Align(s.Center), s.AlignSelf(s.Center),
+				s.Background(func() s.Color { return c.Theme().Text.Alpha(.05) }),
+				s.BorderWidth(1), s.BorderColor(func() s.Color { return c.Theme().Border }))
+		btn.Children(func() {
+			components.Text(label).FontSize(11).Style(s.TextColor(tone))
+		})
+		btn.Tooltip(a.memo(func() string { return chip.Get().Tip }))
+		btn.OnClick(func() {
+			a.tasksOpen = !a.tasksOpen
+			a.refresh()
+		})
 	})
 }
 

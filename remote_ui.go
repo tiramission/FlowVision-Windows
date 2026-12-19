@@ -246,49 +246,6 @@ func (a *App) disconnectRemoteShare(share remoteShare) {
 }
 
 // sidebarRemoteRow is one saved connection.
-func (a *App) sidebarRemoteRow(share remoteShare) {
-	root := remoteRoot(share)
-	active := false
-	if t := a.tab(); t != nil {
-		active = strings.EqualFold(remoteShareKey(t.Path), remoteShareKey(root))
-	}
-	// The row shows the alias when there is one and the address otherwise; the
-	// tooltip always carries the address, so a short name never hides where it
-	// actually points.
-	name := remoteAlias(share)
-	tooltip := root + "\n远程位置（只读）"
-	if name == "" {
-		name = strings.TrimPrefix(strings.TrimPrefix(root, remoteSMB+"://"), remoteWebDAV+"://")
-	} else {
-		tooltip = name + "\n" + root + "\n远程位置（只读）"
-	}
-	row := components.SidebarItemWithLeading(name, active, func(size float32) {
-		color := s.Palette.TextMuted.Alpha(.9)
-		if active {
-			color = s.Palette.Accent
-		}
-		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		components.Icon(remoteProtocolIcon(share.Protocol)).Style(s.Width(size), s.Height(size), s.TextColor(color))
-	})
-	row.Key(root).Tooltip(tooltip)
-	row.OnClick(func() {
-		a.goTo(root, true)
-	})
-	components.ContextMenu(row.Element, func(m *components.Menu) {
-		if m.Item("打开").Chosen() {
-			a.later(func() { a.goTo(root, true) })
-		}
-		if m.Item("编辑连接…").Chosen() {
-			a.later(func() { a.editRemoteShare(share) })
-		}
-		if m.Item("断开连接").Chosen() {
-			a.later(func() { a.disconnectRemoteShare(share) })
-		}
-		if m.Item("移除").Chosen() {
-			a.later(func() { a.removeRemoteShare(share) })
-		}
-	})
-}
 
 // remoteDialog is the add/edit connection dialog.
 func (a *App) remoteDialog() {

@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"flowvision/internal/components"
@@ -11,12 +12,16 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// view builds the window's view once. State lives in the app's fields; what
+// the view shows is bound through memos over viewRev, so refresh() wakes only
+// the values that changed instead of remaking the tree.
 func (a *App) view() {
-	// Each window's view makes its own ticks: a signal belongs to the window
-	// that made it, and a second Tester on the same app needs its own.
-	if a.renderTick == nil || a.renderTickOwner != ui.Current() {
-		a.renderTick = ui.NewSignal(0)
-		a.renderTickOwner = ui.Current()
+	c := ui.Current()
+	// Each window's view makes its own revision: a signal belongs to the
+	// window that made it, and a second Tester on the same app needs its own.
+	if a.viewRev == nil || a.viewRevOwner != c {
+		a.viewRev = ui.NewSignal(0)
+		a.viewRevOwner = c
 		a.frameLoop = nil
 	}
 	// Controls inside internal/components edit the app's plain fields and call
@@ -27,107 +32,113 @@ func (a *App) view() {
 		a.pointerDown = down
 		a.viewMu.Unlock()
 	}
-	// The theme is the window's, not the tree's: setting it inside the Dynamic
-	// below would write a value the tree reads, and remake it forever.
-	c := ui.Current()
-	if a.viewer.Open {
-		vt := viewerPalette()
-		applyThemePreferences(vt)
-		c.SetTheme(vt)
-	} else {
-		c.SetTheme(a.uiTheme())
-	}
-	// The app changes plain fields and calls refresh, as it did when the view
-	// ran every frame. One Dynamic follows the tick, so a bump remakes the
-	// tree while the app's own state stays where it was.
-	// A refresh asked for outside a frame (a Tester has no window to post to)
-	// is applied here, before the tree that reads the tick is made.
-	ui.Dynamic(func() {
-		// What workers handed over runs here, on the thread making the tree,
-		// before it reads the model: this is the window thread a Tester
-		// otherwise lacks.
-		a.drainModel()
-		a.applyTick()
-		a.renderTick.Get()
-		a.viewMu.Lock()
-		a.buildingView = true
-		a.viewMu.Unlock()
-		defer func() {
-			a.viewMu.Lock()
-			a.buildingView = false
-			again := a.refreshPending
-			a.refreshPending = false
-			a.viewMu.Unlock()
-			if again {
-				a.renderTick.Update(func(v int) int { return v + 1 })
-			}
-		}()
-		a.viewBody()
+	// The window's theme follows the viewer: the darkroom has its own palette,
+	// the gallery its light or dark one.
+	ui.Effect(func() {
+		a.viewRev.Get()
+		if a.viewer.Open {
+			vt := viewerPalette()
+			applyThemePreferences(vt)
+			c.SetTheme(vt)
+		} else {
+			c.SetTheme(a.uiTheme())
+		}
 	})
-	// One frame loop for the window's life. It runs on the thread making the
-	// frame, which is where a refresh asked for from a worker is applied and
-	// where the worker's result is applied.
+	// One frame loop for the window's life: worker results and refresh
+	// requests are applied on the thread making the frame.
 	if a.frameLoop == nil {
 		a.frameLoop = ui.OnFrame(func(ui.Frame) bool {
-			// Frames after the first: a request wakes the Dynamic above, which
-			// applies it and makes the tree.
+			a.drainModel()
 			a.applyTick()
 			return true
 		})
 	}
+	// A refresh asked for while the view is being built is applied after it.
+	a.viewMu.Lock()
+	a.buildingView = true
+	a.viewMu.Unlock()
+	defer func() {
+		a.viewMu.Lock()
+		a.buildingView = false
+		again := a.refreshPending
+		a.refreshPending = false
+		a.viewMu.Unlock()
+		if again {
+			a.bumpView()
+		}
+	}()
+	// The viewer owns the whole window while it is open. Showing only its
+	// branch keeps the normal chrome's hit targets — most notably the maximize
+	// button's snap-layout zone under the info icon — out of the window.
+	ui.Show(a.memo(func() bool { return a.viewer.Open }), func() {
+		a.legacy(a.viewerOverlay)
+	}, func() {
+		a.shell()
+	})
 }
 
-func (a *App) viewBody() {
-	c := ui.Current()
-	th := c.Theme()
+// legacy rebuilds a region on every revision while it is being converted to
+// signals. Each call is removed as its region is bound.
+func (a *App) legacy(build func()) {
+	ui.DynamicOn(func() int { return a.viewRev.Get() }, func(int) { build() })
+}
+
+// memo derives a value from the app's fields, recomputed when refresh() bumps
+// viewRev; its readers wake only when the value changed.
+func (a *App) memo[T comparable](fn func() T) *ui.Memo[T] {
+	return ui.NewMemo(func() T {
+		a.viewRev.Get()
+		return fn()
+	})
+}
+
+// memoS is memo for a slice, equal deciding whether it changed.
+func (a *App) memoS[T any](fn func() []T, equal func(a, b []T) bool) *ui.Memo[[]T] {
+	return ui.NewMemoFunc(func() []T {
+		a.viewRev.Get()
+		return fn()
+	}, equal)
+}
+
+func (a *App) shell() {
 	if a.sidebarScroll == nil {
 		a.sidebarScroll = ui.NewScrollState()
 	}
 	if a.tabScroll == nil {
 		a.tabScroll = ui.NewScrollState()
 	}
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	sz := c.Size().Peek()
-	winH := sz.Height
-	if a.viewer.Open {
-		// The viewer owns the whole window while it is open. Building the
-		// normal chrome underneath would keep native hit targets alive — most
-		// notably the maximize button's snap-layout zone under the info icon.
-		a.viewerOverlay()
-		a.runPending()
-		return
-	}
 	a.viewShortcuts()
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
-		// The sidebar is a genuine left column, not a strip below the title bar.
-		// Its surface and right hairline run the full height of the window, while
-		// the workbench owns the title bar, toolbar, content and status bar.
-		ui.Row().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			if a.sidebar {
+		// The sidebar is a genuine left column, not a strip below the title
+		// bar. Its surface and hairline run the full height of the window,
+		// while the workbench owns the title bar, toolbar, content and status.
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+			ui.Show(a.memo(func() bool { return a.sidebar }), func() {
 				a.sidebarView()
-			}
+			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
 				a.titleBar()
-				a.toolbar()
-				a.content()
+				a.legacy(a.toolbar)
+				a.legacy(a.content)
 				a.statusBar()
 			})
 		})
-
 		// Draw the shell's internal grid at one level. Letting each panel paint
 		// its own edge made the vertical sidebar rule change width where the
 		// header, navigation and footer met it, and put the footer/status
 		// dividers on two different y positions. These overlays join at exact
 		// coordinates and sit above every surface.
-		a.shellHairlines(winH, th)
+		a.shellHairlines()
 	})
-
-	a.selectionBar()
-	a.gridMenuOverlay()
-	a.viewMenuOverlay()
-	a.selectMenuOverlay()
-	a.tasksOverlay()
-	a.overlays()
+	// The floating bar and the overlays are still rebuilt per revision.
+	a.legacy(func() {
+		a.selectionBar()
+		a.gridMenuOverlay()
+		a.viewMenuOverlay()
+		a.selectMenuOverlay()
+		a.tasksOverlay()
+		a.overlays()
+	})
 	a.runPending()
 }
 
@@ -163,24 +174,24 @@ func (a *App) sidebarLayoutWidth(windowW float32) float32 {
 // navigation, footer and status bar; the title-bar and bottom dividers run the
 // full width. Painting these here avoids child borders fighting over the same
 // corner pixels.
-func (a *App) shellHairlines(winH float32, th *ui.Theme) {
+func (a *App) shellHairlines() {
 	// Resolve the hairline against the panel surface once. Drawing a translucent
 	// rule twice at a T-junction darkened the joint by another alpha step; an
 	// opaque pre-blended color keeps every segment the same weight.
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW := c.Size().Peek().Width
-	hair := th.Border.Alpha(.55).Over(th.Surface)
-	// TODO(mygo 1.0): .Background(hair) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(titleBarHeight), s.Height(1), s.Background(hair)).PassThrough(true)
-	// TODO(mygo 1.0): .Background(hair) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(winH-bottomBarHeight), s.Height(1), s.Background(hair)).PassThrough(true)
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	if a.sidebar {
-		// TODO(mygo 1.0): .Left(a.sidebarLayoutWidth(winW) - 1) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Background(hair) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		ui.Box().Style(s.Position(s.Absolute), s.Left(a.sidebarLayoutWidth(winW)-1), s.Top(0), s.Width(1), s.Height(winH), s.Background(hair)).PassThrough(true)
+	hair := func() s.Color {
+		th := c.Theme()
+		return th.Border.Alpha(.55).Over(th.Surface)
 	}
+	winW := func() float32 { return c.Size().Get().Width }
+	winH := func() float32 { return c.Size().Get().Height }
+	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(titleBarHeight), s.Height(1), s.Background(hair)).PassThrough(true)
+	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(func() float32 { return winH() - bottomBarHeight }), s.Height(1), s.Background(hair)).PassThrough(true)
+	ui.Show(a.memo(func() bool { return a.sidebar }), func() {
+		ui.Box().Style(s.Position(s.Absolute),
+			s.Left(func() float32 { return a.sidebarLayoutWidth(winW()) - 1 }),
+			s.Top(0), s.Width(1), s.Height(winH), s.Background(hair)).PassThrough(true)
+	})
 }
 
 // brandContent draws the app mark and wordmark. It is shared by the sidebar
@@ -207,19 +218,17 @@ func (a *App) brandHeader() {
 // the sidebar collapsed the brand returns here and the row spans the window.
 func (a *App) titleBar() {
 	bar := ui.Row().Style(s.Height(titleBarHeight), s.Width(s.Fill), s.Background(s.Palette.Surface), s.Gap(8), s.Align(s.Center)).DragWindow()
-	if !a.sidebar {
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		bar.Style(s.Padding(0, 0, 0, 12))
-	}
+	bar.Style(s.When(a.memo(func() bool { return !a.sidebar }), s.Padding(0, 0, 0, 12)))
 	bar.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if !a.sidebar {
+		// With the sidebar collapsed the brand returns here and the strip spans
+		// the window.
+		ui.Show(a.memo(func() bool { return !a.sidebar }), func() {
 			brand := ui.Row().Style(s.Height(titleBarHeight), s.Gap(9), s.Padding(0, 6, 0, 0), s.Align(s.Center)).DragWindow()
 			brand.Children(func() { a.brandContent() })
 			ui.Box().Style(s.Width(1), s.Height(22), s.Background(s.Palette.Border), s.Margin(0, 4))
 			components.IconButton(lucide.PanelLeftOpen(), "展开侧栏 (Ctrl+B)", components.IconButtonPlain).
 				OnClick(a.toggleSidebar)
-		}
+		})
 		a.tabStrip()
 		a.windowControls()
 	})
@@ -227,43 +236,37 @@ func (a *App) titleBar() {
 
 // windowControls draws the minimize, maximize/restore, fullscreen/exit and
 // close buttons that replace the hidden system buttons. They sit at the far
-// right of the title bar, full height, as native caption buttons do.
+// right of the title bar, full height, as native caption buttons do. The
+// glyphs follow the window's state by swapping branches, so the app tracks
+// the state through OnMaximize/OnUnmaximize only to bump its revision.
 func (a *App) windowControls() {
+	minimize := func() {
+		if a.win != nil {
+			a.win.Minimize()
+		}
+	}
+	maximize := func() {
+		if a.win == nil {
+			return
+		}
+		if a.maximized {
+			a.win.Unmaximize()
+		} else {
+			a.win.Maximize()
+		}
+	}
 	ui.Row().Style(s.Height(titleBarHeight), s.Gap(0)).Children(func() {
-		a.windowControl(lucide.Minus(), "最小化", false, false, func() {
-			if a.win != nil {
-				a.win.Minimize()
-			}
+		a.windowControl(lucide.Minus(), "最小化", false, false, minimize)
+		// Maximize and restore share one button; fullscreen is a separate mode,
+		// so it is not folded into maximize.
+		ui.Show(a.memo(func() bool { return !a.fullscreen }), func() {
+			a.windowControl(lucide.Square(), "最大化", false, true, maximize)
 		})
-		// Maximize and restore share one button; the app tracks the state
-		// through OnMaximize/OnUnmaximize to draw the correct glyph. Fullscreen
-		// is a separate mode, so its transition is not folded into maximize.
-		if !a.fullscreen {
-			icon := lucide.Square()
-			label := "最大化"
-			if a.maximized {
-				icon = lucide.Copy()
-				label = "还原"
-			}
-			a.windowControl(icon, label, false, true, func() {
-				if a.win == nil {
-					return
-				}
-				if a.maximized {
-					a.win.Unmaximize()
-				} else {
-					a.win.Maximize()
-				}
-			})
-		}
-		fullIcon := lucide.Fullscreen()
-		fullLabel := "全屏 (F11)"
-		if a.fullscreen {
-			fullIcon = lucide.Minimize2()
-			fullLabel = "退出全屏 (F11)"
-		}
-		a.windowControl(fullIcon, fullLabel, false, false, func() {
-			a.toggleWindowFullscreen()
+		ui.Show(a.memo(func() bool { return a.fullscreen }), func() {
+			a.windowControl(lucide.Minimize2(), "退出全屏 (F11)", false, false, a.toggleWindowFullscreen)
+		})
+		ui.Show(a.memo(func() bool { return !a.fullscreen }), func() {
+			a.windowControl(lucide.Fullscreen(), "全屏 (F11)", false, false, a.toggleWindowFullscreen)
 		})
 		a.windowControl(lucide.X(), "关闭", true, false, func() {
 			if a.win != nil {
@@ -287,6 +290,15 @@ func (a *App) windowControl(icon *ui.SVG, label string, danger, maximize bool, a
 		)
 	}
 	b.Children(func() {
+		if maximize {
+			// One button draws the restore glyph while the window is maximized.
+			ui.Show(a.memo(func() bool { return a.maximized }), func() {
+				components.Icon(lucide.Copy()).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			}, func() {
+				components.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+			})
+			return
+		}
 		components.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 	})
 	if maximize {
@@ -317,10 +329,9 @@ func (a *App) viewShortcuts() {
 
 func (a *App) sidebarView() {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW := c.Size().Peek().Width
-	// TODO(mygo 1.0): .Width(a.sidebarLayoutWidth(winW)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	side := ui.Column().Style(s.Width(a.sidebarLayoutWidth(winW)), s.Height(s.Fill), s.Background(s.Palette.Surface))
+	side := ui.Column().Style(
+		s.Width(func() float32 { return a.sidebarLayoutWidth(c.Size().Get().Width) }),
+		s.Height(s.Fill), s.Background(s.Palette.Surface))
 	side.Children(func() {
 		// The sidebar owns the app mark at the top of its full-height column.
 		// The workbench title bar starts to its right, so the tab row and its
@@ -335,59 +346,68 @@ func (a *App) sidebarView() {
 					// The favorites folder collects files; the rows below it
 					// keep folders. One section, because both answer "where do
 					// I go back to".
-					a.sidebarFavoritesRow()
-					starred := a.settings.StarredPaths
-					if len(starred) == 0 && len(a.liveFavorites()) == 0 {
+					ui.For(a.memoS(a.sideFavoritesRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
+					ui.Show(a.memo(func() bool {
+						return len(a.settings.StarredPaths) == 0 && len(a.liveFavorites()) == 0
+					}), func() {
 						components.Text("右键图片或视频加入收藏夹，点路径栏的星标收藏文件夹").
 							FontSize(10.5).TextColor(s.Palette.TextMuted).Padding(2, 6).SingleLine()
-					}
-					for _, f := range starred {
-						f := f
-						a.sidebarStarredPathRow(f)
-					}
+					})
+					ui.For(a.memoS(a.sideStarredRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
 				})
 
-				if a.settings.ShowPlaces {
+				ui.Show(a.memo(func() bool { return a.settings.ShowPlaces }), func() {
 					components.SidebarSection("位置", func() {
-						for _, p := range a.places {
-							p := p
-							a.sidebarPathRow(p.Path, placeIcon(p.Icon), false, p.Name)
-						}
+						ui.For(a.memoS(a.sidePlaceRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
 					})
-				}
+				})
 
 				components.SidebarSection("驱动器", func() {
-					for _, p := range a.drives {
-						p := p
-						a.sidebarPathRow(p.Path, lucide.HardDrive(), false)
-					}
+					ui.For(a.memoS(a.sideDriveRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
 				})
 
 				components.SidebarSectionWithActions("远程", func() {
 					components.IconButton(lucide.Plus(), "添加远程位置", components.IconButtonCompact).
 						OnClick(func() { a.later(a.openRemoteDialog) })
 				}, func() {
-					if len(a.settings.RemoteShares) == 0 {
+					ui.Show(a.memo(func() bool { return len(a.settings.RemoteShares) == 0 }), func() {
 						components.Text(`添加 SMB 或 WebDAV 共享，例如 smb://nas/photos`).FontSize(10.5).
 							TextColor(s.Palette.TextMuted).Padding(2, 6).SingleLine().Ellipsis("…")
-						return
-					}
-					for _, share := range a.settings.RemoteShares {
-						share := share
-						a.sidebarRemoteRow(share)
-					}
+					})
+					ui.For(a.memoS(a.sideRemoteRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
 				})
 
 				components.SidebarSectionWithActions("文件夹", func() {
-					if t := a.tab(); t != nil {
-						a.folderTreeCount(t)
-						components.IconButton(lucide.RefreshCw(), "刷新文件夹树", components.IconButtonCompact).
-							OnClick(func() {
+					ui.Show(a.memo(func() bool {
+						t := a.tab()
+						if t == nil {
+							return false
+						}
+						p := cleanDisplayPath(t.Path)
+						return a.treeLoaded[p] && len(a.treeKids[p]) > 0
+					}), func() {
+						n := a.memo(func() int {
+							t := a.tab()
+							if t == nil {
+								return 0
+							}
+							return len(a.treeKids[cleanDisplayPath(t.Path)])
+						})
+						chip := components.Text(a.memo(func() string { return fmt.Sprintf("%d 项", n.Get()) })).
+							FontSize(9.5).FontWeight(600).TextColor(s.Palette.TextMuted.Alpha(.78)).
+							Padding(0, 5).Radius(4).Background(s.Palette.Text.Alpha(.04)).Shrink(0)
+						chip.Element.Tooltip(a.memo(func() string {
+							return fmt.Sprintf("当前文件夹有 %d 个子文件夹", n.Get())
+						}))
+					})
+					components.IconButton(lucide.RefreshCw(), "刷新文件夹树", components.IconButtonCompact).
+						OnClick(func() {
+							if t := a.tab(); t != nil {
 								a.invalidateTree(t.Path)
-							})
-					}
+							}
+						})
 				}, func() {
-					a.sidebarFolders()
+					a.legacy(a.sidebarFolders)
 				})
 			})
 		})
@@ -406,10 +426,23 @@ func (a *App) sidebarView() {
 	})
 }
 
-// sidebarFavoritesRow is the entry to the virtual favorites folder. It is one
-// row, not a list: the collected files are a folder of their own, shown in the
-// grid like any other.
-func (a *App) sidebarFavoritesRow() {
+// sideRow is one navigation row of the sidebar sections. The list memos give
+// tables of these, and For remakes only the rows whose row changed — the two
+// whose Active flipped when the tab moved, or the one renamed.
+type sideRow struct {
+	Kind     string // favorites | starred | place | drive | remote
+	Key      string
+	Name     string
+	Path     string
+	IconKind string // the place's icon kind for a place row
+	Active   bool
+	Count    int
+	Share    remoteShare
+	Tip      string
+}
+
+// sideFavoritesRows is the single entry to the virtual favorites folder.
+func (a *App) sideFavoritesRows() []sideRow {
 	// Count what the folder would actually show, not what the settings hold:
 	// a collected file that has since been deleted is already hidden from the
 	// grid, and a count that disagrees with it reads as a bug.
@@ -422,29 +455,167 @@ func (a *App) sidebarFavoritesRow() {
 	if count > 0 {
 		label = fmt.Sprintf("%s (%d)", favoritesName, count)
 	}
-	row := components.SidebarItemWithLeading(label, active, func(size float32) {
+	return []sideRow{{
+		Kind: "favorites", Key: "sidebar-favorites", Name: label,
+		Path: favoritesPath, Active: active, Count: count,
+		Tip: "收藏夹 · 只收图片和视频",
+	}}
+}
+
+// sideStarredRows is the 收藏 list: folders kept as places.
+func (a *App) sideStarredRows() []sideRow {
+	starred := a.settings.StarredPaths
+	if len(starred) == 0 {
+		return nil
+	}
+	out := make([]sideRow, 0, len(starred))
+	tab := a.tab()
+	for _, f := range starred {
+		active := tab != nil && strings.EqualFold(cleanDisplayPath(f.Path), cleanDisplayPath(tab.Path))
+		out = append(out, sideRow{
+			Kind: "starred", Key: "starred-" + favoriteKey(f.Path), Name: favoriteLabel(f),
+			Path: f.Path, Active: active, Tip: f.Path,
+		})
+	}
+	return out
+}
+
+func (a *App) sidePlaceRows() []sideRow {
+	out := make([]sideRow, 0, len(a.places))
+	tab := a.tab()
+	for _, p := range a.places {
+		active := tab != nil && strings.EqualFold(cleanDisplayPath(p.Path), cleanDisplayPath(tab.Path))
+		// A favorite and a built-in location can point at the same folder.
+		// Keep both rows available, but let the favorite carry the active
+		// highlight so the sidebar never shows two identical current
+		// locations at once.
+		if active && a.isFavorite(p.Path) {
+			active = false
+		}
+		out = append(out, sideRow{
+			Kind: "place", Key: p.Path, Name: p.Name, Path: p.Path, IconKind: p.Icon,
+			Active: active, Tip: p.Path,
+		})
+	}
+	return out
+}
+
+func (a *App) sideDriveRows() []sideRow {
+	out := make([]sideRow, 0, len(a.drives))
+	tab := a.tab()
+	for _, p := range a.drives {
+		active := tab != nil && strings.EqualFold(cleanDisplayPath(p.Path), cleanDisplayPath(tab.Path))
+		if active && a.isFavorite(p.Path) {
+			active = false
+		}
+		out = append(out, sideRow{
+			Kind: "drive", Key: p.Path, Name: displayName(p.Path), Path: p.Path,
+			Active: active, Tip: p.Path,
+		})
+	}
+	return out
+}
+
+func (a *App) sideRemoteRows() []sideRow {
+	shares := a.settings.RemoteShares
+	if len(shares) == 0 {
+		return nil
+	}
+	out := make([]sideRow, 0, len(shares))
+	tab := a.tab()
+	for _, share := range shares {
+		root := remoteRoot(share)
+		active := tab != nil && strings.EqualFold(remoteShareKey(tab.Path), remoteShareKey(root))
+		// The row shows the alias when there is one and the address otherwise;
+		// the tooltip always carries the address, so a short name never hides
+		// where it actually points.
+		name := remoteAlias(share)
+		tooltip := root + "\n远程位置（只读）"
+		if name == "" {
+			name = strings.TrimPrefix(strings.TrimPrefix(root, remoteSMB+"://"), remoteWebDAV+"://")
+		} else {
+			tooltip = name + "\n" + root + "\n远程位置（只读）"
+		}
+		out = append(out, sideRow{
+			Kind: "remote", Key: root, Name: name, Path: root, Share: share,
+			Active: active, Tip: tooltip,
+		})
+	}
+	return out
+}
+
+// sideRow builds one navigation row of a sidebar section.
+func (a *App) sideRow(r sideRow) {
+	var icon *ui.SVG
+	switch r.Kind {
+	case "favorites":
+		icon = lucide.Star()
+	case "starred":
+		icon = lucide.FolderBookmark()
+	case "place":
+		icon = placeIcon(r.IconKind)
+	case "drive":
+		icon = lucide.HardDrive()
+	case "remote":
+		icon = remoteProtocolIcon(r.Share.Protocol)
+	default:
+		icon = lucide.Folder()
+	}
+	row := components.SidebarItemWithLeading(r.Name, r.Active, func(size float32) {
 		color := s.Palette.TextMuted.Alpha(.9)
-		if count > 0 {
+		if r.Kind == "favorites" && r.Count > 0 {
 			color = s.Palette.Accent.Alpha(.72)
 		}
-		if active {
+		if r.Active {
 			color = s.Palette.Accent
 		}
-		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		components.Icon(lucide.Star()).Style(s.Width(size), s.Height(size), s.TextColor(color))
+		components.Icon(icon).Style(s.Width(size), s.Height(size), s.TextColor(color))
 	})
-	row.Key("sidebar-favorites").Tooltip("收藏夹 · 只收图片和视频")
-	row.OnClick(func() {
-		a.goTo(favoritesPath, true)
-	})
-	components.ContextMenu(row.Element, func(m *components.Menu) {
-		if m.Item("打开收藏夹").Chosen() {
-			a.later(func() { a.goTo(favoritesPath, true) })
-		}
-		if m.Item("清空收藏夹").Disabled(count == 0).Chosen() {
-			a.later(a.clearFavorites)
-		}
-	})
+	row.Key(r.Key).Tooltip(r.Tip)
+	switch r.Kind {
+	case "favorites":
+		row.OnClick(func() { a.goTo(favoritesPath, true) })
+		components.ContextMenu(row.Element, func(m *components.Menu) {
+			if m.Item("打开收藏夹").Chosen() {
+				a.later(func() { a.goTo(favoritesPath, true) })
+			}
+			if m.Item("清空收藏夹").Disabled(r.Count == 0).Chosen() {
+				a.later(a.clearFavorites)
+			}
+		})
+	case "starred":
+		row.OnClick(func() { a.goTo(r.Path, true) })
+		components.ContextMenu(row.Element, func(m *components.Menu) {
+			if m.Item("打开").Chosen() {
+				a.later(func() { a.goTo(r.Path, true) })
+			}
+			if m.Item("在资源管理器中显示").Chosen() {
+				a.later(func() { _ = (AppSvc{}).OpenFolder(r.Path) })
+			}
+			if m.Item("取消收藏").Chosen() {
+				a.later(func() { a.toggleStarredPath(r.Path) })
+			}
+		})
+	case "remote":
+		share, root := r.Share, r.Path
+		row.OnClick(func() { a.goTo(root, true) })
+		components.ContextMenu(row.Element, func(m *components.Menu) {
+			if m.Item("打开").Chosen() {
+				a.later(func() { a.goTo(root, true) })
+			}
+			if m.Item("编辑连接…").Chosen() {
+				a.later(func() { a.editRemoteShare(share) })
+			}
+			if m.Item("断开连接").Chosen() {
+				a.later(func() { a.disconnectRemoteShare(share) })
+			}
+			if m.Item("移除").Chosen() {
+				a.later(func() { a.removeRemoteShare(share) })
+			}
+		})
+	default:
+		row.OnClick(func() { a.goTo(r.Path, true) })
+	}
 }
 
 // clearFavorites empties the virtual folder.
@@ -461,54 +632,6 @@ func (a *App) clearFavorites() {
 		a.reloadActive()
 	}
 	a.refresh()
-}
-
-func (a *App) sidebarPathRow(path string, icon *ui.SVG, favorite bool, label ...string) {
-	active := false
-	if t := a.tab(); t != nil {
-		active = strings.EqualFold(cleanDisplayPath(path), cleanDisplayPath(t.Path))
-	}
-	// A favorite and a built-in location can point at the same folder. Keep
-	// both rows available, but let the favorite carry the active highlight so
-	// the sidebar never shows two identical current locations at once.
-	if active && !favorite && a.isFavorite(path) {
-		active = false
-	}
-	name := displayName(path)
-	if len(label) > 0 && label[0] != "" {
-		name = label[0]
-	}
-	// Keep the accent for the active location and favorited items; muted
-	// icons elsewhere make the selected row read at a glance instead of
-	// turning every navigation item into an equally loud orange mark.
-	row := components.SidebarItemWithLeading(name, active, func(size float32) {
-		color := s.Palette.TextMuted.Alpha(.9)
-		if favorite {
-			color = s.Palette.Accent.Alpha(.72)
-		}
-		if active {
-			color = s.Palette.Accent
-		}
-		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		components.Icon(icon).Style(s.Width(size), s.Height(size), s.TextColor(color))
-	})
-	row.Key(path).Tooltip(path)
-	row.OnClick(func() {
-		a.goTo(path, true)
-	})
-	if favorite {
-		components.ContextMenu(row.Element, func(m *components.Menu) {
-			if m.Item("打开").Chosen() {
-				a.later(func() { a.goTo(path, true) })
-			}
-			if m.Item("从收藏中移除").Chosen() {
-				a.later(func() { a.removeFavorite(path) })
-			}
-			if m.Item("在资源管理器中打开").Chosen() {
-				a.later(func() { _ = (AppSvc{}).OpenFolder(path) })
-			}
-		})
-	}
 }
 
 func placeIcon(kind string) *ui.SVG {
@@ -963,83 +1086,57 @@ func drawFolderTreeArrow(p *ui.Painter, r ui.Rect, open bool, color s.Color) {
 	p.StrokePath(&path, 1.2, color)
 }
 
+// tabItem is one tab as the strip shows it: the row is keyed by the tab's ID
+// and made anew when its name or chosen state changes.
+type tabItem struct {
+	ID     int
+	Name   string
+	Active bool
+}
+
+func (a *App) tabItems() []tabItem {
+	out := make([]tabItem, 0, len(a.tabs))
+	for i, t := range a.tabs {
+		out = append(out, tabItem{ID: t.ID, Name: t.Name, Active: i == a.active})
+	}
+	return out
+}
+
+func (a *App) tabIndexByID(id int) int {
+	for i, t := range a.tabs {
+		if t.ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
 func (a *App) tabStrip() {
 	strip := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(titleBarHeight), s.Align(s.Center))
-	if a.sidebar {
-		// In the split layout the first tab card starts at the same inset as the
-		// content column, instead of floating away from the sidebar hairline.
-		// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-		strip.Style(s.Padding(0, 0, 0, 16))
-	}
+	// In the split layout the first tab card starts at the same inset as the
+	// content column, instead of floating away from the sidebar hairline.
+	strip.Style(s.When(a.memo(func() bool { return a.sidebar }), s.Padding(0, 0, 0, 16)))
 	strip.Children(func() {
 		ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(titleBarHeight)).Children(func() {
 			ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(s.Fill)).Scrollbars(false).DragWindow().
 				TrackScroll(a.tabScroll).Children(func() {
 				ui.Row().Style(s.Gap(4)).Children(func() {
-					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					for i, tab := range a.tabs {
-						tab := tab
-						i := i
-						active := i == a.active
-						box := ui.Row().Key(tab.ID).Focusable().Style(s.Height(34), s.Gap(7), s.Padding(0, 10), s.PaddingEnd(6), s.Radius(9), s.Align(s.Center))
-						box.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.035))))
-						if active {
-							box.Style(
-								s.Background(s.Palette.SurfaceHover.Alpha(.55)),
-								s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.62)),
-							)
-						}
-						box.DrawOver(func(p *ui.Painter, r ui.Rect) {
-							if active {
-								p.Fill(ui.Rect{X: r.X + 10, Y: r.Y + r.H - 2, W: r.W - 20, H: 2}, s.Palette.Accent, 1)
-							}
-						})
-						box.Children(func() {
-							fgText := s.Palette.TextMuted
-							fgIcon := s.Palette.TextMuted.Alpha(.82)
-							if active {
-								fgText = s.Palette.Text
-								fgIcon = s.Palette.Accent
-							}
-							// TODO(mygo 1.0): .TextColor(fgIcon) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-							components.Icon(lucide.FolderOpen()).Style(s.Width(13), s.Height(13), s.TextColor(fgIcon))
-							components.Text(tab.Name).SingleLine().MaxWidth(168).FontSize(12).
-								TextColor(fgText).FontWeight(func() int {
-								if active {
-									return 600
-								}
-								return 400
-							}())
-							close := a.tabCloseButton(tab.Name, active)
-							close.OnClick(func() {
-								a.later(func() { a.closeTab(i) })
-							})
-						})
-						box.OnClick(func() {
-							a.activateTab(i)
-						})
-						if a.scrollActiveTab && i == a.active {
-							box.ScrollIntoView(ui.ScrollIntoViewOptions{})
-						}
-					}
+					ui.For(a.memoS(a.tabItems, slices.Equal), func(t tabItem) int { return t.ID }, func(t tabItem) {
+						a.tabRow(t)
+					})
 				})
 			})
 			// A clipped tab should fade into the title bar instead of ending in a
 			// hard cut when the tab strip scrolls.
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if a.tabScroll.X() > 1 {
+			ui.Show(func() bool { return a.tabScroll.X() > 1 }, func() {
 				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(36), s.Height(titleBarHeight), ui.GradientFill(ui.LinearGradient{From: s.Palette.
 					Surface, To: s.Transparent, Angle: 90})).PassThrough(true)
-			}
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if a.tabScroll.MaxX()-a.tabScroll.X() > 1 {
+			})
+			ui.Show(func() bool { return a.tabScroll.MaxX()-a.tabScroll.X() > 1 }, func() {
 				ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Width(36), s.Height(titleBarHeight), ui.GradientFill(ui.LinearGradient{From: s.Transparent, To: s.Palette.
 					Surface, Angle: 90})).PassThrough(true)
-			}
+			})
 		})
-		if a.scrollActiveTab {
-			a.scrollActiveTab = false
-		}
 		// The native menu is keyboard-only once the app draws its own title
 		// bar, so keep the update command visible in the title bar. A newer
 		// version tints the icon until the user opens or dismisses the panel.
@@ -1051,12 +1148,60 @@ func (a *App) tabStrip() {
 			OnClick(func() { a.later(func() { a.newTab("") }) })
 		updateBtn := components.IconButton(lucide.CloudDownload(), "检查更新", components.IconButtonPlain).
 			Style(s.Width(30), s.Height(30)).Tooltip("从 GitHub Release 检查签名更新")
-		if a.updateAvailable != nil {
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
-			updateBtn.Style(s.TextColor(s.Palette.Accent))
-		}
+		updateBtn.Style(s.When(a.memo(func() bool { return a.updateAvailable != nil }), s.TextColor(s.Palette.Accent)))
 		updateBtn.OnClick(a.checkForUpdates)
 	})
+}
+
+// tabRow is one tab of the strip. The row is keyed by the tab's ID, so moving
+// between tabs remakes only the two rows whose chosen state changed.
+func (a *App) tabRow(t tabItem) {
+	box := ui.Row().Key(t.ID).Focusable().Style(s.Height(34), s.Gap(7), s.Padding(0, 10), s.PaddingEnd(6), s.Radius(9), s.Align(s.Center))
+	box.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.035))))
+	if t.Active {
+		box.Style(
+			s.Background(s.Palette.SurfaceHover.Alpha(.55)),
+			s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.62)),
+		)
+	}
+	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
+		if t.Active {
+			p.Fill(ui.Rect{X: r.X + 10, Y: r.Y + r.H - 2, W: r.W - 20, H: 2}, s.Palette.Accent, 1)
+		}
+	})
+	box.Children(func() {
+		fgText := s.Palette.TextMuted
+		fgIcon := s.Palette.TextMuted.Alpha(.82)
+		if t.Active {
+			fgText = s.Palette.Text
+			fgIcon = s.Palette.Accent
+		}
+		components.Icon(lucide.FolderOpen()).Style(s.Width(13), s.Height(13), s.TextColor(fgIcon))
+		weight := 400
+		if t.Active {
+			weight = 600
+		}
+		components.Text(t.Name).SingleLine().MaxWidth(168).FontSize(12).
+			TextColor(fgText).FontWeight(weight)
+		close := a.tabCloseButton(t.Name, t.Active)
+		close.OnClick(func() {
+			id := t.ID
+			a.later(func() {
+				if i := a.tabIndexByID(id); i >= 0 {
+					a.closeTab(i)
+				}
+			})
+		})
+	})
+	box.OnClick(func() {
+		if i := a.tabIndexByID(t.ID); i >= 0 {
+			a.activateTab(i)
+		}
+	})
+	if t.Active && a.scrollActiveTab {
+		a.scrollActiveTab = false
+		box.ScrollIntoView(ui.ScrollIntoViewOptions{})
+	}
 }
 
 // tabCloseButton is deliberately quieter than a normal button: a tab row with
@@ -1679,60 +1824,89 @@ func (a *App) selectionAllFavorited(tab *Tab) bool {
 	return media > 0
 }
 
-func (a *App) statusBar() {
-	c := ui.Current()
-	th := c.Theme()
+func (a *App) statusBarCount() string {
 	tab := a.tab()
 	if tab == nil {
-		return
+		return ""
 	}
-	ui.Row().Style(s.Height(bottomBarHeight), s.Padding(0, 14), s.Gap(10), s.Align(s.Center), s.Background(s.Palette.Surface)).
-		Children(func() {
-			count := fmt.Sprintf("%d 项", len(tab.Items))
-			filtered := tab.Query != "" || (tab.Filter != "" && tab.Filter != "all")
-			if filtered && len(tab.Items) != len(tab.All) {
-				count = fmt.Sprintf("%d / %d 项", len(tab.Items), len(tab.All))
-			}
-			components.Text(count).FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
-			counts := fmt.Sprintf("%d 图片 · %d 视频", countKind(tab.Items, "image"), countKind(tab.Items, "video"))
-			if n := countKind(tab.Items, "folder"); n > 0 {
-				counts += fmt.Sprintf(" · %d 文件夹", n)
-			}
-			components.Text(counts).FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
-			if tab.Result.Truncated {
-				components.Text("已截断").FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
-			}
-			ui.Spacer()
-			a.taskChip(th)
-			if tab.recursive(a.settings.Recursive) {
+	count := fmt.Sprintf("%d 项", len(tab.Items))
+	filtered := tab.Query != "" || (tab.Filter != "" && tab.Filter != "all")
+	if filtered && len(tab.Items) != len(tab.All) {
+		count = fmt.Sprintf("%d / %d 项", len(tab.Items), len(tab.All))
+	}
+	return count
+}
+
+func (a *App) statusBarCounts() string {
+	tab := a.tab()
+	if tab == nil {
+		return ""
+	}
+	counts := fmt.Sprintf("%d 图片 · %d 视频", countKind(tab.Items, "image"), countKind(tab.Items, "video"))
+	if n := countKind(tab.Items, "folder"); n > 0 {
+		counts += fmt.Sprintf(" · %d 文件夹", n)
+	}
+	return counts
+}
+
+func (a *App) statusBar() {
+	ui.Show(a.memo(func() bool { return a.tab() != nil }), func() {
+		ui.Row().Style(s.Height(bottomBarHeight), s.Padding(0, 14), s.Gap(10), s.Align(s.Center), s.Background(s.Palette.Surface)).
+			Children(func() {
+				components.Text(a.memo(a.statusBarCount)).FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
+				components.Text(a.memo(a.statusBarCounts)).FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
+				ui.Show(a.memo(func() bool {
+					tab := a.tab()
+					return tab != nil && tab.Result.Truncated
+				}), func() {
+					components.Text("已截断").FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
+				})
+				ui.Spacer()
+				a.taskChip()
 				// The badge follows the tab's own answer, not just the global
 				// setting: inside an archive the override is what is on.
-				components.Badge("递归", components.BadgeOptions{Tone: components.BadgeWarning}).
-					Style(s.AlignSelf(s.Center))
-			}
-			if a.settings.ShowHidden {
-				components.Badge("隐藏", components.BadgeOptions{Tone: components.BadgeNeutral}).
-					Style(s.AlignSelf(s.Center))
-			}
-			if t := a.tab(); t != nil && isFavoritesPath(t.Path) {
+				ui.Show(a.memo(func() bool {
+					tab := a.tab()
+					return tab != nil && tab.recursive(a.settings.Recursive)
+				}), func() {
+					components.Badge("递归", components.BadgeOptions{Tone: components.BadgeWarning}).
+						Style(s.AlignSelf(s.Center))
+				})
+				ui.Show(a.memo(func() bool { return a.settings.ShowHidden }), func() {
+					components.Badge("隐藏", components.BadgeOptions{Tone: components.BadgeNeutral}).
+						Style(s.AlignSelf(s.Center))
+				})
 				// The favorites folder is read-only for a different reason than
 				// a share, and the badge should say which.
-				components.Badge("虚拟目录", components.BadgeOptions{Tone: components.BadgeNeutral}).
-					Style(s.AlignSelf(s.Center))
-			} else if t := a.tab(); t != nil && isArchivePath(t.Path) {
-				components.Badge("压缩包 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
-					Style(s.AlignSelf(s.Center))
-			} else if a.tabReadOnly() {
-				components.Badge("网络 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
-					Style(s.AlignSelf(s.Center))
-			}
-			if notice := a.statusNoticeText(); notice != "" {
-				components.Text(notice).FontSize(10.5).TextColor(s.Palette.Danger).
-					AlignSelf(s.Center).SingleLine().Ellipsis("…")
-			}
-			components.Text("F1 快捷键").FontSize(10).TextColor(s.Palette.TextMuted.Alpha(.88)).
-				AlignSelf(s.Center)
-		})
+				ui.Show(a.memo(func() bool {
+					tab := a.tab()
+					return tab != nil && isFavoritesPath(tab.Path)
+				}), func() {
+					components.Badge("虚拟目录", components.BadgeOptions{Tone: components.BadgeNeutral}).
+						Style(s.AlignSelf(s.Center))
+				})
+				ui.Show(a.memo(func() bool {
+					tab := a.tab()
+					return tab != nil && !isFavoritesPath(tab.Path) && isArchivePath(tab.Path)
+				}), func() {
+					components.Badge("压缩包 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
+						Style(s.AlignSelf(s.Center))
+				})
+				ui.Show(a.memo(func() bool {
+					tab := a.tab()
+					return tab != nil && !isFavoritesPath(tab.Path) && !isArchivePath(tab.Path) && a.tabReadOnly()
+				}), func() {
+					components.Badge("网络 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
+						Style(s.AlignSelf(s.Center))
+				})
+				ui.Show(a.memo(func() bool { return a.statusNoticeText() != "" }), func() {
+					components.Text(a.memo(a.statusNoticeText)).FontSize(10.5).TextColor(s.Palette.Danger).
+						AlignSelf(s.Center).SingleLine().Ellipsis("…")
+				})
+				components.Text("F1 快捷键").FontSize(10).TextColor(s.Palette.TextMuted.Alpha(.88)).
+					AlignSelf(s.Center)
+			})
+	})
 }
 
 func countKind(items []*Item, kind string) int {
@@ -1791,37 +1965,4 @@ func sortDirectionIcon(desc bool) *ui.SVG {
 		return lucide.ArrowDown()
 	}
 	return lucide.ArrowUp()
-}
-
-// sidebarStarredPathRow is one starred folder in the 收藏 section. Its tooltip
-// carries the full path, because the label is only the last segment.
-func (a *App) sidebarStarredPathRow(f Favorite) {
-	active := false
-	if t := a.tab(); t != nil {
-		active = strings.EqualFold(cleanDisplayPath(f.Path), cleanDisplayPath(t.Path))
-	}
-	row := components.SidebarItemWithLeading(favoriteLabel(f), active, func(size float32) {
-		color := s.Palette.TextMuted.Alpha(.9)
-		if active {
-			color = s.Palette.Accent
-		}
-		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		components.Icon(lucide.FolderBookmark()).Style(s.Width(size), s.Height(size), s.TextColor(color))
-	})
-	row.Key("starred-" + favoriteKey(f.Path))
-	row.Tooltip(f.Path)
-	row.OnClick(func() {
-		a.goTo(f.Path, true)
-	})
-	components.ContextMenu(row.Element, func(m *components.Menu) {
-		if m.Item("打开").Chosen() {
-			a.later(func() { a.goTo(f.Path, true) })
-		}
-		if m.Item("在资源管理器中显示").Chosen() {
-			a.later(func() { _ = (AppSvc{}).OpenFolder(f.Path) })
-		}
-		if m.Item("取消收藏").Chosen() {
-			a.later(func() { a.toggleStarredPath(f.Path) })
-		}
-	})
 }

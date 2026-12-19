@@ -251,13 +251,14 @@ type Viewer struct {
 // main thread, or through Window.Update from a goroutine.
 type App struct {
 	win *mygo.Window
-	// renderTick drives the view's remaking: the whole tree is made inside
-	// one ui.Dynamic following it, so a field change plus refresh() shows.
-	renderTick *ui.Signal[int]
-	settings   Settings
-	tabs       []*Tab
-	active     int
-	nextID     int
+	// viewRev is the view's revision signal: refresh() bumps it, and the
+	// memos the built view binds to recompute from the app's fields; only the
+	// values that changed wake their bindings.
+	viewRev  *ui.Signal[int]
+	settings Settings
+	tabs     []*Tab
+	active   int
+	nextID   int
 
 	sidebar      bool
 	sidebarWidth int
@@ -456,9 +457,9 @@ type App struct {
 	inWorker bool
 	// frameLoop applies a pending refresh on the frame's thread.
 	frameLoop *ui.FrameLoop
-	// renderTickOwner is the window the tick belongs to: a second window on the
-	// same app makes its own.
-	renderTickOwner *ui.Context
+	// viewRevOwner is the window the revision belongs to: a second window on
+	// the same app makes its own.
+	viewRevOwner *ui.Context
 	// pointerDown says a press is in progress: the tree is not remade until it
 	// lifts, so the control that captured the pointer keeps it.
 	pointerDown bool
@@ -626,20 +627,17 @@ func (a *App) tab() *Tab {
 	return a.tabs[a.active]
 }
 
-// refresh asks for a new frame. The view is made inside one ui.Dynamic bound
-// to renderTick, so bumping the tick remakes the whole tree: the app keeps
-// its immediate-mode habit of changing a field and asking for a render, and
-// MyGo remakes only what the tick holds.
+// refresh asks the view to take the app's fields up again. The view is built
+// once and its bindings recompute from the memos that read viewRev, so the
+// bump wakes only the values that changed: a field changed and refresh()
+// called still shows, and nothing is remade.
 func (a *App) refresh() {
-
-	if a.renderTick == nil {
+	if a.viewRev == nil {
 		if a.win != nil {
 			a.win.Invalidate()
 		}
 		return
 	}
-	// A view that asks for a frame while it is being made would wake its own
-	// effect forever: the request is remembered and applied after the pass.
 	a.viewMu.Lock()
 	if a.buildingView {
 		a.refreshPending = true
@@ -650,18 +648,16 @@ func (a *App) refresh() {
 	if a.win != nil {
 		// A signal lives on the window's thread: a refresh from a goroutine
 		// posts the write there, as the frame's other state changes do.
-		a.win.Update(func() { a.renderTick.Update(func(v int) int { return v + 1 }) })
+		a.win.Update(a.bumpView)
 		return
 	}
-	// A Tester has no window thread. A request from a handler or a test runs
-	// here and writes the tick at once; one from a worker would make the whole
-	// build happen on that worker, so it is recorded for the frame instead.
-	// The request is only recorded. Applying it here would run the view's
-	// effect on the calling goroutine — a worker, or the build already
-	// running — so the frame applies it, on the thread that makes the tree.
+	// A Tester has no window thread: the request from a handler is applied on
+	// the next frame, on the goroutine that makes it.
 	a.viewMu.Lock()
-	// A press in progress holds the tree still: remaking it would drop the
-	// pointer the control captured, and a drag would stop at its first move.
+	// A press in progress holds a rebuilt region still: remaking it would drop
+	// the pointer the control captured, and a drag would stop at its first
+	// move. (Regions already bound to signals update in place and are not
+	// affected by this.)
 	if a.pointerDown {
 		a.viewMu.Unlock()
 		return
@@ -670,15 +666,22 @@ func (a *App) refresh() {
 	a.viewMu.Unlock()
 }
 
-// applyTick applies a refresh asked for between frames. Only a frame calls it,
-// so the tick is written on the thread that makes the tree.
+// bumpView bumps the view revision on the window's thread. Every memo the
+// view binds to recomputes and wakes its readers only where the value moved.
+func (a *App) bumpView() {
+	if a.viewRev != nil {
+		a.viewRev.Update(func(v int) int { return v + 1 })
+	}
+}
+
+// applyTick applies a refresh asked for between frames, on the frame's thread.
 func (a *App) applyTick() bool {
 	a.viewMu.Lock()
 	want := a.tickPending
 	a.tickPending = false
 	a.viewMu.Unlock()
 	if want {
-		a.renderTick.Update(func(v int) int { return v + 1 })
+		a.bumpView()
 	}
 	return want
 }
