@@ -145,7 +145,10 @@ func (a *App) preloadAcrossFolder(t *Tab, dir, n int) []*Item {
 // of the current one decoded and ready. One worker drains the queue in order,
 // so a fast sequence of steps cannot pile up dozens of full-size decodes.
 func (a *App) scheduleViewerPreload() {
-	if !a.viewer.Open || a.viewer.Item == nil {
+	// One read of the shown item: a worker finishing its load may reach here
+	// while the window thread has already closed the viewer.
+	cur := a.viewer.Item
+	if !a.viewer.Open || cur == nil {
 		return
 	}
 	n := a.settings.ViewerPreload
@@ -158,14 +161,14 @@ func (a *App) scheduleViewerPreload() {
 	if n > 8 {
 		n = 8
 	}
-	if n > 1 && isRemotePath(a.viewer.Item.Path) {
+	if n > 1 && isRemotePath(cur.Path) {
 		n = 1
 	}
 	items := a.viewerPreloadItems(n)
 	desired := map[string]bool{}
 	currentKey := ""
-	if a.viewer.Item.Kind == "image" {
-		currentKey = viewerPreloadKey(a.viewer.Item)
+	if cur.Kind == "image" {
+		currentKey = viewerPreloadKey(cur)
 		desired[currentKey] = true
 	}
 	for _, it := range items {
