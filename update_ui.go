@@ -306,34 +306,45 @@ func updateSize(n int64) string {
 
 func (a *App) updateModal() {
 	c := ui.Current()
-	if !a.updateOpen {
-		return
-	}
-	wasOpen := a.updateOpen
-	th := c.Theme()
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep a.updateOpen in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	components.Dialog(&a.updateOpen, func(panel ui.Element) {
+	sig := a.openSignal(&a.updateOpen)
+	components.DialogSignal(sig, nil, func(panel ui.Element) {
+		th := c.Theme()
 		ui.Column().Style(s.Width(560), s.Gap(12)).Children(func() {
 			dialogHeader(lucide.CloudDownload(), "软件更新", "MyGo 更新服务 · 签名校验 · 增量下载")
 			a.updateVersionRow(th)
-			a.updateBody(th)
-			a.updateActions()
+			// The body and the buttons belong to the update's phase: another
+			// phase makes them anew, while the progress inside a download is
+			// bound and repaints in place.
+			ui.DynamicOn(a.memo(func() string { return a.updatePhaseName() }).Get, func(string) {
+				a.updateBody(th)
+				a.updateActions()
+			})
 		})
 	})
-	if wasOpen && !a.updateOpen {
+	// A closed update dialog stops whatever it was doing.
+	ui.Watch(sig.Get, func(v, prev bool) {
+		if v == prev || v {
+			return
+		}
 		a.cancelUpdate()
-	}
+	})
+}
+
+// updatePhaseName names the update's phase as a key the body and buttons
+// follow.
+func (a *App) updatePhaseName() string {
+	return fmt.Sprintf("%d|%s|%s", a.updatePhase, a.updateVersion, a.updateErr)
 }
 
 func (a *App) updateVersionRow(th *ui.Theme) {
 	ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 		components.Text("当前版本").FontSize(10.5).TextColor(th.Text.Alpha(.55))
 		components.Badge("v" + appVersion())
-		if a.updateVersion != "" {
+		ui.Show(a.memo(func() bool { return a.updateVersion != "" }), func() {
 			components.Text("→").FontSize(12).TextColor(th.TextMuted)
-			components.Badge("v"+a.updateVersion, components.BadgeOptions{Tone: components.BadgeAccent})
-		}
+			components.Badge(a.memo(func() string { return "v" + a.updateVersion }),
+				components.BadgeOptions{Tone: components.BadgeAccent})
+		})
 		ui.Spacer()
 		if !a.updateDate.IsZero() {
 			components.Text(a.updateDate.Local().Format("2006-01-02")).
@@ -368,15 +379,16 @@ func (a *App) updateBody(th *ui.Theme) {
 	case UpdateDownloading:
 		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 			components.Text("正在下载更新…").FontSize(12).Bold()
-			components.Progress(a.updateProgress).Label("更新下载进度")
+			progress := a.memo(func() float64 { return a.updateProgress })
+			components.ProgressMemo(progress).Label("更新下载进度")
 			ui.Row().Style(s.Width(s.Fill)).Children(func() {
-				if a.updateTotal > 0 {
-					components.Text(fmt.Sprintf("%d%% · %s / %s",
-						int(a.updateProgress*100), updateSize(a.updateDownloaded), updateSize(a.updateTotal))).
-						FontSize(10.5).TextColor(th.TextMuted)
-				} else {
-					components.Text("正在准备增量补丁…").FontSize(10.5).TextColor(th.TextMuted)
-				}
+				components.Text(a.memo(func() string {
+					if a.updateTotal > 0 {
+						return fmt.Sprintf("%d%% · %s / %s",
+							int(a.updateProgress*100), updateSize(a.updateDownloaded), updateSize(a.updateTotal))
+					}
+					return "正在准备增量补丁…"
+				})).FontSize(10.5).TextColor(th.TextMuted)
 				ui.Spacer()
 				components.Text("可取消，当前程序不会被提前替换").FontSize(10).TextColor(th.Text.Alpha(.45))
 			})

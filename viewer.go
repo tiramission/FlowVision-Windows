@@ -417,27 +417,46 @@ func (a *App) viewerChrome(th *ui.Theme) {
 	})
 	ui.DynamicOn(key.Get, func(k viewerChromeKey) {
 		it := a.viewer.Item
-		if k.Immersive {
-			// The viewer fills the host window. Its title and controls are
-			// transient overlays, never a Win32 fullscreen transition.
-			a.viewerCanvas(it, th)
-			if k.ChromeVisible {
-				a.viewerHeader(it, th, true)
-				a.viewerFooter(it, th, true, false)
+		// The bars carry derived labels, the status fade's side effect and the
+		// control layout, so they follow the revision; the canvas and the info
+		// panel below are bound and keep their place.
+		a.perRevision(func() {
+			it := a.viewer.Item
+			immersive := a.viewerImmersive()
+			if immersive {
+				// The viewer fills the host window. Its title and controls are
+				// transient overlays, never a Win32 fullscreen transition.
+				if a.viewer.ChromeVisible {
+					a.viewerHeader(it, th, true)
+				}
 			} else {
-				// The controls are gone; the readouts are not.
-				a.viewerFooter(it, th, true, true)
+				a.viewerHeader(it, th, false)
 			}
+			_ = immersive
+		})
+		if k.Immersive {
+			a.viewerCanvas(it, th)
 		} else {
-			a.viewerHeader(it, th, false)
 			ui.Row().Style(s.Grow(1)).Children(func() {
 				a.viewerCanvas(it, th)
 				if k.ShowInfo && it != nil {
 					a.viewerInfoPanel(it, th)
 				}
 			})
-			a.viewerFooter(it, th, false, false)
 		}
+		a.perRevision(func() {
+			it := a.viewer.Item
+			if a.viewerImmersive() {
+				if a.viewer.ChromeVisible {
+					a.viewerFooter(it, th, true, false)
+				} else {
+					// The controls are gone; the readouts are not.
+					a.viewerFooter(it, th, true, true)
+				}
+				return
+			}
+			a.viewerFooter(it, th, false, false)
+		})
 		a.viewerShortcuts(it)
 	})
 }
@@ -1244,8 +1263,13 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 		}), s.Cursor(s.CursorNone)))
 		// The canvas follows the revision in place: zoom, pan, rotation, a
 		// bitmap arriving or the readouts changing repaint without a remake.
+		// A long press that came due fires here, as it did when the canvas was
+		// rebuilt every frame.
 		ui.Effect(func() {
 			a.viewRev.Get()
+			if a.viewer.HoldActive {
+				a.finishViewerHold()
+			}
 			box.Repaint()
 		})
 		box.Draw(func(p *ui.Painter, r ui.Rect) {

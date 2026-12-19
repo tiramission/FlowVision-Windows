@@ -71,16 +71,19 @@ func (a *App) view() {
 	// branch keeps the normal chrome's hit targets — most notably the maximize
 	// button's snap-layout zone under the info icon — out of the window.
 	ui.Show(a.memo(func() bool { return a.viewer.Open }), func() {
-		a.legacy(a.viewerOverlay)
+		a.viewerOverlay()
 	}, func() {
 		a.shell()
 	})
 }
 
-// legacy rebuilds a region on every revision while it is being converted to
-// signals. Each call is removed as its region is bound.
-func (a *App) legacy(build func()) {
-	ui.DynamicOn(func() int { return a.viewRev.Get() }, func(int) { build() })
+// memo derives a value from the app's fields, recomputed when refresh() bumps
+// viewRev; its readers wake only when the value changed.
+func (a *App) memo[T comparable](fn func() T) *ui.Memo[T] {
+	return ui.NewMemo(func() T {
+		a.viewRev.Get()
+		return fn()
+	})
 }
 
 // openSignal returns the signal for a dialog's or menu's open field. The field
@@ -100,13 +103,11 @@ func (a *App) openSignal(p *bool) *ui.Signal[bool] {
 	return sig
 }
 
-// memo derives a value from the app's fields, recomputed when refresh() bumps
-// viewRev; its readers wake only when the value changed.
-func (a *App) memo[T comparable](fn func() T) *ui.Memo[T] {
-	return ui.NewMemo(func() T {
-		a.viewRev.Get()
-		return fn()
-	})
+// perRevision rebuilds a region on every revision. It is for regions whose
+// content is a mix of derived text, side effects and layout that is not worth
+// binding one value at a time, such as a dialog's body while it is open.
+func (a *App) perRevision(build func()) {
+	ui.DynamicOn(func() int { return a.viewRev.Get() }, func(int) { build() })
 }
 
 // memoS is memo for a slice, equal deciding whether it changed.
@@ -159,14 +160,10 @@ func (a *App) shell() {
 	a.aboutModal()
 	a.settingsModal()
 	a.settingsDiscardModal()
-	// The help, update and remote dialogs and the task popover still rebuild
-	// per revision while they are open.
-	a.legacy(func() {
-		a.tasksOverlay()
-		a.helpModal()
-		a.updateModal()
-		a.remoteDialog()
-	})
+	a.helpModal()
+	a.updateModal()
+	a.remoteDialog()
+	a.tasksOverlay()
 	a.runPending()
 }
 

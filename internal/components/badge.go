@@ -28,8 +28,9 @@ type BadgeOptions struct {
 	Icon *ui.SVG
 }
 
-// Badge creates a compact, non-interactive status label.
-func Badge(text string, options ...BadgeOptions) Control {
+// Badge creates a compact, non-interactive status label. text is a string, or
+// a function, signal or memo giving one, which the label then follows.
+func Badge[V ui.StringValue](text V, options ...BadgeOptions) Control {
 	c := ui.Current()
 	if len(options) > 1 {
 		panic("components.Badge: at most one options value")

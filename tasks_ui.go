@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"flowvision/internal/components"
@@ -132,87 +133,103 @@ func (a *App) fillChip() fillChip {
 // status bar so the popover keeps its material and flips above the bar.
 func (a *App) tasksOverlay() {
 	c := ui.Current()
-	if !a.tasksOpen {
-		return
-	}
-	// The list belongs to the browser page: every modal surface and the viewer
-	// own the screen when they are open.
-	if a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
-		a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open || a.gridMenuOpen {
-		a.tasksOpen = false
-		return
-	}
-	now := time.Now()
-	if len(a.visibleTasks(now)) == 0 {
-		a.tasksOpen = false
-		return
-	}
-	ui.Overlay(func() {
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		sz := c.Size().Peek()
-		windowW, windowH := sz.Width, sz.Height
-		// TODO(mygo 1.0): .Left(windowW - 48) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(windowH - bottomBarHeight - 6) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		anchor := ui.Box().Key("tasks-anchor").
-			Style(s.Position(s.Absolute), s.Left(windowW-48), s.Top(windowH-bottomBarHeight-6), s.Width(1), s.Height(1)).PassThrough(true)
-		components.Popover(anchor, &a.tasksOpen, func(panel ui.Element) {
-			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-			panel.Style(s.MinWidth(292), s.MaxWidth(360), s.Padding(10), s.Gap(8))
-			a.buildTasksPanel(panel, now)
+	sig := a.openSignal(&a.tasksOpen)
+	allowed := a.memo(func() bool {
+		if !a.tasksOpen {
+			return false
+		}
+		// The list belongs to the browser page: every modal surface and the
+		// viewer own the screen when they are open.
+		if a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
+			a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open || a.gridMenuOpen {
+			return false
+		}
+		return len(a.visibleTasks(time.Now())) > 0
+	})
+	ui.Effect(func() {
+		if a.tasksOpen && !allowed.Get() {
+			a.tasksOpen = false
+			a.refresh()
+		}
+	})
+	ui.Show(allowed, func() {
+		ui.Overlay(func() {
+			anchor := ui.Box().Key("tasks-anchor").
+				Style(s.Position(s.Absolute),
+					s.Left(func() float32 { return c.Size().Get().Width - 48 }),
+					s.Top(func() float32 { return c.Size().Get().Height - bottomBarHeight - 6 }),
+					s.Width(1), s.Height(1)).PassThrough(true)
+			components.PopoverSignal(anchor, sig, func(panel ui.Element) {
+				panel.Style(s.MinWidth(292), s.MaxWidth(360), s.Padding(10), s.Gap(8))
+				a.buildTasksPanel(panel)
+			})
 		})
 	})
 }
 
-func (a *App) buildTasksPanel(panel ui.Element, now time.Time) {
-	visible := a.visibleTasks(now)
-	components.Text("后台任务").FontSize(11).TextColor(s.Palette.TextMuted)
-	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(0, 2, 6, 2), s.Background(s.Palette.
-		Border), s.NoShrink(true))
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-	for i, t := range visible {
-		if i > 0 {
-			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(0, 6, 0, 6), s.Background(s.Palette.
-				Border), s.NoShrink(true))
-		}
+// taskRow is one task as the panel shows it: the row is keyed by the task's ID
+// and made anew when its state, title or progress text changes.
+type taskRow struct {
+	ID     string
+	Title  string
+	Detail string
+	State  int
+	Done   int
+	Total  int
+	Status string
+}
+
+func (a *App) taskRows() []taskRow {
+	visible := a.visibleTasks(time.Now())
+	out := make([]taskRow, 0, len(visible))
+	for _, t := range visible {
 		title := t.Title
 		if t.Detail != "" {
 			title += " · " + t.Detail
 		}
-		row := ui.Column().Style(s.Width(s.Fill), s.Gap(5), s.NoShrink(true))
-		row.Children(func() {
+		out = append(out, taskRow{
+			ID: t.ID, Title: title, State: int(t.State),
+			Done: t.Done, Total: t.Total, Status: taskStatusLine(t),
+		})
+	}
+	return out
+}
+
+func (a *App) buildTasksPanel(panel ui.Element) {
+	components.Text("后台任务").FontSize(11).TextColor(s.Palette.TextMuted)
+	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(0, 2, 6, 2), s.Background(s.Palette.
+		Border), s.NoShrink(true))
+	ui.For(a.memoS(a.taskRows, slices.Equal), func(r taskRow) string { return r.ID }, func(r taskRow) {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(5), s.NoShrink(true)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-				components.Text(title).FontSize(12.5).Grow(1).MinWidth(0).
+				components.Text(r.Title).FontSize(12.5).Grow(1).MinWidth(0).
 					SingleLine().Ellipsis("…")
-				switch t.State {
-				case taskRunning:
-					// TODO(mygo 1.0): Clicked() is gone: run the code in .OnClick(func() { … })
+				if r.State == int(taskRunning) {
+					id := r.ID
 					components.Button("取消", components.ButtonGhost).OnClick(func() {
-						a.stopTask(t.ID)
+						a.stopTask(id)
 						a.refresh()
 					})
-				case taskFailed:
+				} else if r.State == int(taskFailed) {
+					id := r.ID
 					components.Button("关闭", components.ButtonGhost).OnClick(func() {
-						a.dropTask(t.ID)
+						a.dropTask(id)
 						a.refresh()
 					})
 				}
 			})
-			if t.State == taskRunning && t.Total > 0 {
-				ratio := float64(t.Done) / float64(t.Total)
-				components.Progress(ratio).Label(taskStatusLine(t)).Style(s.Height(3))
+			if r.State == int(taskRunning) && r.Total > 0 {
+				ratio := float64(r.Done) / float64(r.Total)
+				components.Progress(ratio).Label(r.Status).Style(s.Height(3))
 			}
 			color := s.Palette.TextMuted
-			if t.State == taskFailed {
+			if r.State == int(taskFailed) {
 				color = s.Palette.Danger
 			}
-			components.Text(taskStatusLine(t)).FontSize(10.5).
+			components.Text(r.Status).FontSize(10.5).
 				TextColor(color).SingleLine().Ellipsis("…")
 		})
-	}
-	// TODO(mygo 1.0): this handler changes a.tasksOpen, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+	})
 	panel.OverlayShortcut(0, ui.KeyEscape, func() {
 		a.tasksOpen = false
 		a.refresh()

@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func dialogHeader(icon *ui.SVG, title, subtitle string) {
+func dialogHeader[V ui.StringValue](icon *ui.SVG, title string, subtitle V) {
 	ui.Row().Style(s.Gap(11)).Children(func() {
 		// TODO(mygo 1.0): .Background(s.Palette.Accent.Alpha(.13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(34), s.Height(34), s.Radius(10), s.Background(s.Palette.Accent.Alpha(.13)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -17,7 +17,7 @@ func dialogHeader(icon *ui.SVG, title, subtitle string) {
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
 			components.Text(title).FontSize(18).Bold().SingleLine()
-			if subtitle != "" {
+			if sub, ok := any(subtitle).(string); !ok || sub != "" {
 				components.Text(subtitle).FontSize(10.5).TextColor(s.Palette.Text.Alpha(.55)).SingleLine().Ellipsis("…")
 			}
 		})

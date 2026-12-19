@@ -124,30 +124,17 @@ func (a *App) helpSections() []helpSection {
 
 func (a *App) helpModal() {
 	c := ui.Current()
-	if !a.showHelp {
-		return
-	}
-
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW := c.Size().Peek().Width
-	width := min(float32(820), winW-48)
-	if width < 560 {
-		width = min(winW, 560)
-	}
-	total := 0
-	for _, section := range a.helpSections() {
-		total += len(section.items)
-	}
-	subtitle := fmt.Sprintf("共 %d 项 · 按场景分组 · F1 可随时打开", total)
-	if a.helpFilter == helpFilterAll || a.helpFilter == helpFilterBrowse {
-		subtitle += " · 可滚动"
-	}
-	// TODO(mygo 1.0): ui.Modal takes a signal in 1.0, not a pointer: keep a.showHelp in a *ui.Signal and pass it
-	// TODO(mygo 1.0): ui.Modal is gone: use ui.Dialog(open, func(panel ui.Element) { … })
-	components.Dialog(&a.showHelp, func(panel ui.Element) {
-		// TODO(mygo 1.0): .Width(width) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+	sig := a.openSignal(&a.showHelp)
+	components.DialogSignal(sig, nil, func(panel ui.Element) {
+		width := a.memo(func() float32 {
+			w := min(float32(820), c.Size().Get().Width-48)
+			if w < 560 {
+				w = min(c.Size().Get().Width, 560)
+			}
+			return w
+		})
 		ui.Column().Style(s.Width(width), s.Gap(11)).Children(func() {
-			dialogHeader(lucide.Keyboard(), "快捷键与手势", subtitle)
+			dialogHeader(lucide.Keyboard(), "快捷键与手势", a.memo(a.helpSubtitle))
 			ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
 				for _, f := range []struct {
 					label  string
@@ -159,12 +146,9 @@ func (a *App) helpModal() {
 					{"视频与窗口", helpFilterVideo},
 				} {
 					f := f
-					style := components.ButtonGhost
-					if a.helpFilter == f.filter {
-						style = components.ButtonSecondary
-					}
-					button := components.Button(f.label, style)
-					// TODO(mygo 1.0): this handler changes a.helpFilter, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
+					button := components.Button(f.label, components.ButtonGhost)
+					button.Style(s.When(a.memo(func() bool { return a.helpFilter == f.filter }),
+						s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.Border)))
 					button.OnClick(func() {
 						a.helpFilter = f.filter
 						a.refresh()
@@ -172,64 +156,91 @@ func (a *App) helpModal() {
 				}
 			})
 			ui.Divider()
-			// TODO(mygo 1.0): .Height(helpViewportHeight()) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Height(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(s.Width(s.Fill), s.Height(helpViewportHeight())).Children(func() {
 				ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-					if a.helpFilter == helpFilterAll {
-						if width < 700 {
-							// At narrow widths the two shortcut columns would leave
-							// keycaps too little room, so stack the cards instead.
-							ui.Column().Style(s.Gap(12)).Children(func() {
-								for _, section := range a.helpSections() {
-									a.helpSectionCard(section)
-								}
-							})
-						} else {
-							ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
-								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(12)).Children(func() {
-									a.helpSectionCard(a.helpSections()[0])
-									a.helpSectionCard(a.helpSections()[1])
-								})
-								ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(12)).Children(func() {
-									a.helpSectionCard(a.helpSections()[2])
-									a.helpSectionCard(a.helpSections()[3])
-								})
-							})
-						}
-					} else {
-						ui.Column().Style(s.Gap(12)).Children(func() {
-							for _, section := range a.helpSections() {
-								if section.filter == a.helpFilter {
-									a.helpSectionCard(section)
-								}
-							}
-						})
-					}
+					ui.DynamicOn(a.memo(func() struct {
+						Filter int
+						Narrow bool
+					} {
+						return struct {
+							Filter int
+							Narrow bool
+						}{a.helpFilter, width.Get() < 700}
+					}).Get, func(k struct {
+						Filter int
+						Narrow bool
+					}) {
+						a.helpBody(k.Filter, k.Narrow)
+					})
 				})
-				// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-				if a.helpFilter == helpFilterAll || a.helpFilter == helpFilterBrowse {
-					// The all and browse views can overflow the viewport. MyGo only
-					// shows scrollbars on hover, so fade the last rows into the
-					// dialog background as a quiet cue that there is more below.
-					// TODO(mygo 1.0): .Gradient(s.Palette.Background.Alpha(0)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, ui.GradientFill(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
+				// The all and browse views can overflow the viewport. MyGo only
+				// shows scrollbars on hover, so fade the last rows into the
+				// dialog background as a quiet cue that there is more below.
+				ui.Show(a.memo(func() bool {
+					return a.helpFilter == helpFilterAll || a.helpFilter == helpFilterBrowse
+				}), func() {
 					ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(18), ui.GradientFill(ui.LinearGradient{From: s.Palette.
 						Background.Alpha(0), To: s.Palette.
 						Background.Alpha(.9), Angle: 180})).IgnoreInput(true)
-
-				}
+				})
 			})
 			ui.Divider()
 			ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
 				components.Icon(lucide.Info()).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 				components.Text("侧键单击和长按可在 设置 → 控制 中分别配置；查看器沉浸在主窗口内，浮层只在鼠标到达上下边缘时出现。").
 					FontSize(10.5).TextColor(s.Palette.TextMuted).Grow(1)
-				// TODO(mygo 1.0): this handler changes a.showHelp, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 				components.Button("关闭", components.ButtonPrimary).OnClick(func() {
 					a.showHelp = false
+					a.refresh()
 				})
 			})
 		})
+	})
+}
+
+func (a *App) helpSubtitle() string {
+	total := 0
+	for _, section := range a.helpSections() {
+		total += len(section.items)
+	}
+	subtitle := fmt.Sprintf("共 %d 项 · 按场景分组 · F1 可随时打开", total)
+	if a.helpFilter == helpFilterAll || a.helpFilter == helpFilterBrowse {
+		subtitle += " · 可滚动"
+	}
+	return subtitle
+}
+
+// helpBody is the shortcut cards for one filter and layout.
+func (a *App) helpBody(filter int, narrow bool) {
+	if filter == helpFilterAll {
+		if narrow {
+			// At narrow widths the two shortcut columns would leave keycaps too
+			// little room, so stack the cards instead.
+			ui.Column().Style(s.Gap(12)).Children(func() {
+				for _, section := range a.helpSections() {
+					a.helpSectionCard(section)
+				}
+			})
+			return
+		}
+		ui.Row().Style(s.Gap(12), s.Align(s.Start)).Children(func() {
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(12)).Children(func() {
+				a.helpSectionCard(a.helpSections()[0])
+				a.helpSectionCard(a.helpSections()[1])
+			})
+			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(12)).Children(func() {
+				a.helpSectionCard(a.helpSections()[2])
+				a.helpSectionCard(a.helpSections()[3])
+			})
+		})
+		return
+	}
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		for _, section := range a.helpSections() {
+			if section.filter == filter {
+				a.helpSectionCard(section)
+			}
+		}
 	})
 }
 
