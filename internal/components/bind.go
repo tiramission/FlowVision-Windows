@@ -113,31 +113,55 @@ func CommitFloat(p *float64, sig *ui.Signal[float64]) {
 // it: opening a dialog with a draft, or filling a form, reaches the widgets
 // bound to those fields. A signal the widget wrote already matches its field
 // (Commit copied it), so this only pushes what the app set.
+//
+// The pending writes are collected under the lock and applied after it is
+// released: setting a signal runs its effects synchronously, and an effect
+// that binds another field would otherwise take a lock this goroutine already
+// holds — Go's mutex is not reentrant, so that is a deadlock.
 func SyncFields() {
+	type write struct {
+		sig any
+		val any
+	}
+	var pending []write
+
 	bridgeMu.Lock()
 	for p, sig := range boolSignals {
 		if p != nil && sig.Peek() != *p {
-			sig.Set(*p)
+			pending = append(pending, write{sig, *p})
 		}
 	}
 	for p, sig := range stringSignals {
 		if p != nil && sig.Peek() != *p {
-			sig.Set(*p)
+			pending = append(pending, write{sig, *p})
 		}
 	}
 	for p, sig := range floatSignals {
 		if p != nil && sig.Peek() != *p {
-			sig.Set(*p)
+			pending = append(pending, write{sig, *p})
 		}
 	}
 	bridgeMu.Unlock()
 	intMu.Lock()
 	for p, sig := range intSignals {
 		if p != nil && sig.Peek() != *p {
-			sig.Set(*p)
+			pending = append(pending, write{sig, *p})
 		}
 	}
 	intMu.Unlock()
+
+	for _, w := range pending {
+		switch sig := w.sig.(type) {
+		case *ui.Signal[bool]:
+			sig.Set(w.val.(bool))
+		case *ui.Signal[string]:
+			sig.Set(w.val.(string))
+		case *ui.Signal[float64]:
+			sig.Set(w.val.(float64))
+		case *ui.Signal[int]:
+			sig.Set(w.val.(int))
+		}
+	}
 }
 
 // forgetBridges drops every signal, for tests that reuse addresses.

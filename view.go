@@ -48,6 +48,9 @@ func (a *App) view() {
 	// requests are applied on the thread making the frame.
 	if a.frameLoop == nil {
 		a.frameLoop = ui.OnFrame(func(ui.Frame) bool {
+			// The debug watchdog reads this to tell a stuck UI thread from an
+			// idle one (hang_watchdog.go).
+			beat()
 			a.drainModel()
 			a.applyTick()
 			return true
