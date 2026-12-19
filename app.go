@@ -449,6 +449,9 @@ type App struct {
 	refreshPending bool
 	modelMu        sync.Mutex
 	modelQueue     []func()
+	// applyMu takes turns between workers applying a result between frames,
+	// which is what a window's Update gives them.
+	applyMu sync.Mutex
 
 	// tickPending records a refresh asked for between frames, where a Tester
 	// has no window thread to post the write to.
@@ -731,7 +734,12 @@ func (a *App) update(fn func()) {
 		}
 		a.viewMu.Unlock()
 		if !building {
+			// Two workers finishing together would otherwise write the tree's
+			// maps at the same time; a window's Update runs them one after the
+			// other on its thread, and this is that turn.
+			a.applyMu.Lock()
 			fn()
+			a.applyMu.Unlock()
 			a.viewMu.Lock()
 			a.inWorker = false
 			a.viewMu.Unlock()
