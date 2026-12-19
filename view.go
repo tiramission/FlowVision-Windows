@@ -83,10 +83,10 @@ func (a *App) legacy(build func()) {
 	ui.DynamicOn(func() int { return a.viewRev.Get() }, func(int) { build() })
 }
 
-// dialogSignal returns the signal for a dialog's open field. The field stays
-// the app's truth: refresh copies it into the signal, and a dismissal (Escape,
-// a press outside), which writes the signal false, copies it back.
-func (a *App) dialogSignal(p *bool) *ui.Signal[bool] {
+// openSignal returns the signal for a dialog's or menu's open field. The field
+// stays the app's truth: refresh copies it into the signal, and a dismissal
+// (Escape, a press outside), which writes the signal false, copies it back.
+func (a *App) openSignal(p *bool) *ui.Signal[bool] {
 	sig := components.BindBool(p)
 	ui.Watch(sig.Get, func(v, prev bool) {
 		if v == prev || v {
@@ -148,18 +148,18 @@ func (a *App) shell() {
 		a.shellHairlines()
 	})
 	a.selectionBar()
+	a.gridMenuOverlay()
+	a.viewMenuOverlay()
+	a.selectMenuOverlay()
 	// Dialogs bound to signals of their own.
 	a.renameModal()
 	a.newFolderModal()
 	a.deleteModal()
 	a.errorModal()
 	a.aboutModal()
-	// The settings, help, update and remote dialogs, and the menus, still
-	// rebuild per revision while they are open.
+	// The settings, help, update and remote dialogs and the task popover
+	// still rebuild per revision while they are open.
 	a.legacy(func() {
-		a.gridMenuOverlay()
-		a.viewMenuOverlay()
-		a.selectMenuOverlay()
 		a.tasksOverlay()
 		a.settingsModal()
 		a.settingsDiscardModal()

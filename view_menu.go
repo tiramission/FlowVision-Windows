@@ -45,36 +45,37 @@ func (a *App) openViewMenu(x, y float32) {
 // popover that may overhang the scroll clip.
 func (a *App) viewMenuOverlay() {
 	c := ui.Current()
-	if !a.viewMenu.open {
-		return
-	}
-	tab := a.tab()
-	if tab == nil || tab.ID != a.viewMenu.fromTab {
-		a.viewMenu.open = false
-		return
-	}
-	if a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
-		a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open {
-		a.viewMenu.open = false
-		return
-	}
-	ui.Overlay(func() {
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		sz := c.Size().Peek()
-		windowW, windowH := sz.Width, sz.Height
-		x := min(max(a.viewMenu.x, 8), windowW-8)
-		y := min(max(a.viewMenu.y, titleBarHeight+toolbarHeight+4), windowH-bottomBarHeight-8)
-		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		anchor := ui.Box().Key("view-menu-anchor").
-			Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(1), s.Height(1)).PassThrough(true)
-		components.Popover(anchor, &a.viewMenu.open, func(panel ui.Element) {
-			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-			panel.Style(s.MinWidth(220), s.MaxWidth(360), s.Padding(4), s.Gap(1)).Role(ui.RoleMenu).Focusable()
-			a.buildViewMenu(panel)
+	sig := a.openSignal(&a.viewMenu.open)
+	allowed := a.memo(func() bool {
+		if !a.viewMenu.open {
+			return false
+		}
+		tab := a.tab()
+		if tab == nil || tab.ID != a.viewMenu.fromTab {
+			return false
+		}
+		return !(a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
+			a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open)
+	})
+	// Something else took the screen: the menu closes.
+	ui.Effect(func() {
+		if a.viewMenu.open && !allowed.Get() {
+			a.viewMenu.open = false
+			a.refresh()
+		}
+	})
+	ui.Show(allowed, func() {
+		ui.Overlay(func() {
+			sz := c.Size().Peek()
+			windowW, windowH := sz.Width, sz.Height
+			x := min(max(a.viewMenu.x, 8), windowW-8)
+			y := min(max(a.viewMenu.y, titleBarHeight+toolbarHeight+4), windowH-bottomBarHeight-8)
+			anchor := ui.Box().Key("view-menu-anchor").
+				Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(1), s.Height(1)).PassThrough(true)
+			components.PopoverSignal(anchor, sig, func(panel ui.Element) {
+				panel.Style(s.MinWidth(220), s.MaxWidth(360), s.Padding(4), s.Gap(1)).Role(ui.RoleMenu).Focusable()
+				a.buildViewMenu(panel)
+			})
 		})
 	})
 }
@@ -120,10 +121,12 @@ func (a *App) viewMenuEntries() []gridMenuEntry {
 
 // buildViewMenu renders the folded menu's rows through the shared painter.
 func (a *App) buildViewMenu(panel ui.Element) {
-	a.renderMenuRows(panel, a.viewMenuEntries(), func() {
+	closeMenu := func() {
 		a.viewMenu.open = false
-	})
+		a.refresh()
+	}
+	a.renderMenuRows(panel, a.viewMenuEntries(), closeMenu)
 	// The folded menu opens from a pointer click, so the panel takes focus
 	// and the arrow keys walk from there.
-	a.menuFocusKeyboard(panel, false, true, func(_, _ bool) {}, func() { a.viewMenu.open = false })
+	a.menuFocusKeyboard(panel, false, true, func(_, _ bool) {}, closeMenu)
 }

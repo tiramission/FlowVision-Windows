@@ -14,6 +14,24 @@ func Popover(anchor ui.Element, open *bool, build func(panel ui.Element)) {
 		return
 	}
 	sig := BindBool(open)
+	PopoverSignal(anchor, sig, build)
+	// A dismissal writes the signal false; the app's flag follows.
+	ui.Watch(sig.Get, func(v, prev bool) {
+		if v == prev || v {
+			return
+		}
+		if *open {
+			*open = false
+			Touch()
+		}
+	})
+}
+
+// PopoverSignal is Popover with the open state as a signal the caller owns.
+func PopoverSignal(anchor ui.Element, sig *ui.Signal[bool], build func(panel ui.Element)) {
+	if sig == nil {
+		return
+	}
 	ui.PopoverBase(anchor, sig, func(panel ui.Element) {
 		t := ui.Current().Theme()
 		panel.Style(

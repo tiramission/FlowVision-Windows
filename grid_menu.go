@@ -90,52 +90,49 @@ func (a *App) openGridMenu(x, y float32, keyboard bool) {
 // to the pointer and lets its glass material paint outside the scroll clip.
 func (a *App) gridMenuOverlay() {
 	c := ui.Current()
-	if !a.gridMenuOpen {
-		return
-	}
-	tab := a.tab()
-	if tab == nil || tab.ID != a.gridMenuTabID {
-		a.gridMenuOpen = false
-		return
-	}
-	if a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
-		a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open {
-		a.gridMenuOpen = false
-		return
-	}
-	ui.Overlay(func() {
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		sz := c.Size().Peek()
-		windowW, windowH := sz.Width, sz.Height
-		x := min(max(a.gridMenuX, 8), windowW-8)
-		y := min(max(a.gridMenuY, titleBarHeight+toolbarHeight+8), windowH-bottomBarHeight-8)
-		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		anchor := ui.Box().Key("grid-menu-anchor").
-			Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(1), s.Height(1)).PassThrough(true)
-		components.Popover(anchor, &a.gridMenuOpen, func(panel ui.Element) {
-			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-			panel.Style(s.MinWidth(180), s.MaxWidth(360), s.Padding(4), s.Gap(1)).Role(ui.RoleMenu).Focusable()
-			a.buildGridMenu(panel)
+	sig := a.openSignal(&a.gridMenuOpen)
+	allowed := a.memo(func() bool {
+		if !a.gridMenuOpen {
+			return false
+		}
+		tab := a.tab()
+		if tab == nil || tab.ID != a.gridMenuTabID {
+			return false
+		}
+		return !(a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
+			a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open)
+	})
+	ui.Effect(func() {
+		if a.gridMenuOpen && !allowed.Get() {
+			a.gridMenuOpen = false
+			a.refresh()
+		}
+	})
+	ui.Show(allowed, func() {
+		ui.Overlay(func() {
+			sz := c.Size().Peek()
+			windowW, windowH := sz.Width, sz.Height
+			x := min(max(a.gridMenuX, 8), windowW-8)
+			y := min(max(a.gridMenuY, titleBarHeight+toolbarHeight+8), windowH-bottomBarHeight-8)
+			anchor := ui.Box().Key("grid-menu-anchor").
+				Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(1), s.Height(1)).PassThrough(true)
+			components.PopoverSignal(anchor, sig, func(panel ui.Element) {
+				panel.Style(s.MinWidth(180), s.MaxWidth(360), s.Padding(4), s.Gap(1)).Role(ui.RoleMenu).Focusable()
+				a.buildGridMenu(panel)
+			})
 		})
 	})
 }
 
 func (a *App) buildGridMenu(panel ui.Element) {
 	entries := a.gridMenuEntries()
-	a.renderMenuRows(panel, entries, func() {
-		a.gridMenuOpen = false
-		a.gridMenuRefocus = true
-		a.gridFocusHandle.Focus()
-	})
 	closeGrid := func() {
 		a.gridMenuOpen = false
 		a.gridMenuRefocus = true
 		a.gridFocusHandle.Focus()
+		a.refresh()
 	}
+	a.renderMenuRows(panel, entries, closeGrid)
 	a.menuFocusKeyboard(panel, a.gridMenuFocusFirst, a.gridMenuFocusPanel, func(first, panelFocus bool) {
 		a.gridMenuFocusFirst, a.gridMenuFocusPanel = first, panelFocus
 	}, closeGrid)

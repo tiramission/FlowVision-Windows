@@ -31,40 +31,44 @@ func (a *App) openSelectMenu() {
 // than a second, unrelated panel.
 func (a *App) selectMenuOverlay() {
 	c := ui.Current()
-	if !a.selectMenuOpen {
-		return
-	}
-	tab := a.tab()
-	if tab == nil || tab.ID != a.selectMenuTabID {
-		a.selectMenuOpen = false
-		return
-	}
-	if a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
-		a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open {
-		a.selectMenuOpen = false
-		return
-	}
-	ui.Overlay(func() {
-		// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-		sz := c.Size().Peek()
-		windowW, windowH := sz.Width, sz.Height
-		// Anchor inside the content area, not at the raw click: the popover
-		// clamps itself to the window, and a click near the sidebar edge used
-		// to lay the menu over the sidebar instead of over the photos.
-		left := a.sidebarLayoutWidth(windowW) + 24
-		x := min(max(a.gridMenuX, left), windowW-8)
-		y := min(max(a.gridMenuY, titleBarHeight+toolbarHeight+8), windowH-bottomBarHeight-8)
-		// TODO(mygo 1.0): .Left(x) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Left(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Top(y) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Top(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		anchor := ui.Box().Key("select-menu-anchor").
-			Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(1), s.Height(1)).PassThrough(true)
-		components.Popover(anchor, &a.selectMenuOpen, func(panel ui.Element) {
-			// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .Padding is an attribute now: put s.Padding(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .MaxWidth is an attribute now: put s.MaxWidth(…) in the element's Style, given a signal or a function of the state
-			// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-			panel.Style(s.MinWidth(200), s.MaxWidth(300), s.Padding(4), s.Gap(1)).Role(ui.RoleMenu).Focusable()
-			a.buildSelectMenu(panel, tab)
+	sig := a.openSignal(&a.selectMenuOpen)
+	allowed := a.memo(func() bool {
+		if !a.selectMenuOpen {
+			return false
+		}
+		tab := a.tab()
+		if tab == nil || tab.ID != a.selectMenuTabID {
+			return false
+		}
+		return !(a.showSettings || a.showHelp || a.showAbout || a.updateOpen || a.errorMsg != "" ||
+			a.renameOpen || a.newFolderOpen || a.confirmDeleteOpen || a.viewer.Open)
+	})
+	ui.Effect(func() {
+		if a.selectMenuOpen && !allowed.Get() {
+			a.selectMenuOpen = false
+			a.refresh()
+		}
+	})
+	ui.Show(allowed, func() {
+		tab := a.tab()
+		if tab == nil {
+			return
+		}
+		ui.Overlay(func() {
+			sz := c.Size().Peek()
+			windowW, windowH := sz.Width, sz.Height
+			// Anchor inside the content area, not at the raw click: the popover
+			// clamps itself to the window, and a click near the sidebar edge used
+			// to lay the menu over the sidebar instead of over the photos.
+			left := a.sidebarLayoutWidth(windowW) + 24
+			x := min(max(a.gridMenuX, left), windowW-8)
+			y := min(max(a.gridMenuY, titleBarHeight+toolbarHeight+8), windowH-bottomBarHeight-8)
+			anchor := ui.Box().Key("select-menu-anchor").
+				Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(1), s.Height(1)).PassThrough(true)
+			components.PopoverSignal(anchor, sig, func(panel ui.Element) {
+				panel.Style(s.MinWidth(200), s.MaxWidth(300), s.Padding(4), s.Gap(1)).Role(ui.RoleMenu).Focusable()
+				a.buildSelectMenu(panel, tab)
+			})
 		})
 	})
 }
@@ -179,6 +183,7 @@ func (a *App) buildSelectMenu(panel ui.Element, tab *Tab) {
 			a.selectMenuOpen = false
 			a.gridMenuRefocus = true
 			a.gridFocusHandle.Focus()
+			a.refresh()
 			if entry.action != nil {
 				a.later(entry.action)
 			}
@@ -206,6 +211,7 @@ func (a *App) buildSelectMenu(panel ui.Element, tab *Tab) {
 	panel.OnShortcut(0, ui.KeyEscape, func() {
 		a.selectMenuOpen = false
 		a.reopenGridMenu()
+		a.refresh()
 	})
 }
 

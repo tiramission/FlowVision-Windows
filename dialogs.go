@@ -35,7 +35,7 @@ func themeName(v string) string {
 }
 
 func (a *App) renameModal() {
-	sig := a.dialogSignal(&a.renameOpen)
+	sig := a.openSignal(&a.renameOpen)
 	components.DialogSignal(sig, nil, func(panel ui.Element) {
 		ui.Column().Style(s.Width(430), s.Gap(11)).Children(func() {
 			dialogHeader(lucide.Pencil(), "重命名", "只修改名称，扩展名保持不变")
@@ -66,7 +66,7 @@ func (a *App) renameModal() {
 }
 
 func (a *App) newFolderModal() {
-	sig := a.dialogSignal(&a.newFolderOpen)
+	sig := a.openSignal(&a.newFolderOpen)
 	components.DialogSignal(sig, nil, func(panel ui.Element) {
 		ui.Column().Style(s.Width(410), s.Gap(11)).Children(func() {
 			dialogHeader(lucide.FolderPlus(), "新建文件夹", "在当前文件夹中创建")
@@ -94,7 +94,7 @@ func (a *App) newFolderModal() {
 }
 
 func (a *App) deleteModal() {
-	sig := a.dialogSignal(&a.confirmDeleteOpen)
+	sig := a.openSignal(&a.confirmDeleteOpen)
 	components.DialogSignal(sig, nil, func(panel ui.Element) {
 		n := 0
 		if t := a.tab(); t != nil {
@@ -167,7 +167,7 @@ func (a *App) errorModal() {
 }
 
 func (a *App) aboutModal() {
-	sig := a.dialogSignal(&a.showAbout)
+	sig := a.openSignal(&a.showAbout)
 	components.DialogSignal(sig, nil, func(panel ui.Element) {
 		ui.Column().Style(s.Width(450), s.Gap(11)).Children(func() {
 			ui.Row().Style(s.Gap(12)).Children(func() {
