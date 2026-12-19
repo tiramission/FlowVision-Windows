@@ -407,7 +407,7 @@ func (a *App) sidebarView() {
 							}
 						})
 				}, func() {
-					a.legacy(a.sidebarFolders)
+					a.sidebarFolders()
 				})
 			})
 		})
@@ -670,51 +670,150 @@ type folderNode struct {
 }
 
 func (a *App) sidebarFolders() {
-	t := a.tab()
-	if t == nil {
-		a.folderTreeNote("没有打开的文件夹", false, 4)
-		return
+	// The tree belongs to the folder being browsed: another folder makes it
+	// anew; inside, the roots follow the scans and the rows bind selection
+	// and expansion.
+	ui.DynamicOn(a.memo(func() string {
+		t := a.tab()
+		if t == nil {
+			return ""
+		}
+		return cleanDisplayPath(t.Path) + "\x00" + t.Name
+	}).Get, func(key string) {
+		tab := a.tab()
+		if tab == nil || key == "" {
+			a.folderTreeNote("没有打开的文件夹", false, 4)
+			return
+		}
+		a.folderTree(tab)
+	})
+}
+
+func sameFolderNodes(x, y []folderNode) bool {
+	if len(x) != len(y) {
+		return false
 	}
-	p := cleanDisplayPath(t.Path)
+	for i := range x {
+		a, b := x[i], y[i]
+		if a.Path != b.Path || a.Name != b.Name || a.Archive != b.Archive || a.Root != b.Root || !sameFolderNodes(a.Kids, b.Kids) {
+			return false
+		}
+	}
+	return true
+}
+
+func (a *App) folderTree(tab *Tab) {
+	p := cleanDisplayPath(tab.Path)
 	a.ensureTree(p)
-	rootName := t.Name
+	rootName := tab.Name
 	if rootName == "" {
 		rootName = displayName(p)
 	}
 	// The folder and the ones beside it in one list, in the order the file
-	// system gives them: pinning the current folder to the top made the section
-	// read as a tree with a root, when it is a row of places to switch between.
-	// The current folder keeps its disclosure arrow and its sub folders; the
-	// others are leaves, because their own children would turn the section into
-	// a directory listing.
-	roots := a.folderTreeRoots(p, rootName)
-	if len(roots) == 0 {
-		return
-	}
+	// system gives them: pinning the current folder to the top made the
+	// section read as a tree with a root, when it is a row of places to
+	// switch between. The current folder keeps its disclosure arrow and its
+	// sub folders; the others are leaves, because their own children would
+	// turn the section into a directory listing.
+	roots := ui.NewMemoFunc(func() []folderNode {
+		a.viewRev.Get()
+		return a.folderTreeRoots(p, rootName)
+	}, sameFolderNodes)
+
 	// The tree owns the disclosure arrows and the assistive-technology states
-	// that go with them. The app's own open flags stay the truth: the set below
-	// is filled from them before the tree reads it, and a click on an arrow
-	// writes back through OnToggle.
+	// that go with them. The app's own open flags stay the truth: the set is
+	// filled from them, and a row the user toggles writes back into them.
 	tree := ui.TreeBase(roots,
 		func(n folderNode) string { return n.Path },
 		func(n folderNode) []folderNode { return n.Kids },
 		func(n folderNode, r ui.TreeRow) { a.folderTreeRow(n, r) },
 	)
-	tree.Expanded(a.folderTreeOpenSet(p, roots))
-	// The row's own start: the indentation and the arrow, which takes its press
-	// to itself so a click on it toggles instead of opening the folder.
+	if a.treeExpanded == nil {
+		a.treeExpanded = ui.NewSet[string]()
+	}
+	set := a.treeExpanded
+	walk := func(fn func(n folderNode)) {
+		var w func(n folderNode)
+		w = func(n folderNode) {
+			fn(n)
+			for _, kid := range n.Kids {
+				w(kid)
+			}
+		}
+		for _, n := range roots.Peek() {
+			w(n)
+		}
+	}
+	// fill copies the app's open flags into the set, touching only what
+	// differs.
+	fill := func() {
+		want := map[string]bool{}
+		walk(func(n folderNode) {
+			if n.Root || len(n.Kids) > 0 {
+				if a.folderNodeOpen(n) {
+					want[n.Path] = true
+				}
+			}
+		})
+		for k := range want {
+			if !set.PeekHas(k) {
+				set.Add(k)
+			}
+		}
+		for _, k := range set.PeekKeys() {
+			if !want[k] {
+				set.Delete(k)
+			}
+		}
+	}
+	fill()
+	tree.Expanded(set)
+	// A row the user toggles writes back into the app's flags.
+	ui.WatchFunc(set.Keys, func(keys, _ []string) {
+		open := map[string]bool{}
+		for _, k := range keys {
+			open[k] = true
+		}
+		for _, n := range roots.Peek() {
+			func() {
+				var sync func(n folderNode)
+				sync = func(n folderNode) {
+					if n.Root || len(n.Kids) > 0 {
+						a.setFolderNodeOpen(n.Path, open[n.Path])
+					}
+					for _, kid := range n.Kids {
+						sync(kid)
+					}
+				}
+				sync(n)
+			}()
+		}
+	}, slices.Equal)
+	// The flags are the truth: a revision that changed them refills the set.
+	ui.Effect(func() {
+		a.viewRev.Get()
+		fill()
+	})
+	// The row's own start: the indentation and the arrow, which takes its
+	// press to itself so a click on it toggles instead of opening the folder.
 	tree.Prefix(func(r ui.TreeRow) {
 		ui.Row().Style(s.NoShrink(true), s.Gap(5), s.Align(s.Center), s.PaddingStart(4)).Children(func() {
 			ui.Box().Style(s.Width(14*float32(r.Depth()-1)), s.NoShrink(true))
 			if r.HasChildren() {
-				// The arrow owns its press: it toggles the row and stops there,
-				// so a click on it does not also open the folder.
-				open := r.Expanded()
-				ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).
-					OnClick(r.Toggle).
-					Draw(func(p *ui.Painter, rr ui.Rect) {
-						drawFolderTreeArrow(p, rr, open, s.Palette.TextMuted.Alpha(.85))
-					})
+				// The arrow owns its press: it toggles the row and stops
+				// there, so a click on it does not also open the folder.
+				arrow := func(open bool) {
+					ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).
+						OnClick(r.Toggle).
+						Draw(func(p *ui.Painter, rr ui.Rect) {
+							drawFolderTreeArrow(p, rr, open, s.Palette.TextMuted.Alpha(.85))
+						})
+				}
+				ui.Show(func() bool { return r.Expanded() }, func() {
+					arrow(true)
+				}, func() {
+					arrow(false)
+				})
 				return
 			}
 			ui.Box().Style(s.Width(14), s.NoShrink(true))
@@ -722,12 +821,18 @@ func (a *App) sidebarFolders() {
 	})
 	// The row being browsed is the tree's selection, so assistive technology
 	// reads it as the chosen item rather than only as a tinted row.
-	sel := ui.NewSignal(a.folderTreeSelectedPath(roots))
+	sel := ui.NewSignal("")
 	tree.Select(sel)
 	// The selection is the folder being browsed, which changes as tabs and
 	// folders do: the signal follows it.
 	ui.Effect(func() {
-		want := a.folderTreeSelectedPath(roots)
+		want := ""
+		for _, n := range roots.Get() {
+			if a.folderNodeSelected(n) {
+				want = n.Path
+				break
+			}
+		}
 		if sel.Peek() != want {
 			sel.Set(want)
 		}
@@ -735,12 +840,16 @@ func (a *App) sidebarFolders() {
 	tree.RowHeight(26).Style(s.Width(s.Fill), s.MinWidth(0))
 	// The current folder says so when it holds nothing: an empty section with
 	// no explanation reads as a failure to load.
-	for _, n := range roots {
-		if n.Root && a.treeLoaded[p] && len(n.Kids) == 0 {
-			a.folderTreeNote("没有子文件夹", false, 4+14)
-			break
+	ui.Show(a.memo(func() bool {
+		for _, n := range roots.Get() {
+			if n.Root && a.treeLoaded[p] && len(n.Kids) == 0 {
+				return true
+			}
 		}
-	}
+		return false
+	}), func() {
+		a.folderTreeNote("没有子文件夹", false, 4+14)
+	})
 }
 
 // folderTreeRoots builds the tree's top level: the current folder among its
@@ -820,51 +929,6 @@ func (a *App) folderNodeFor(e TreeEntry, root bool) folderNode {
 	return n
 }
 
-// folderTreeOpenSet fills the tree's expanded set from the app's own open flags,
-// and follows the user opening and closing rows back into them.
-func (a *App) folderTreeOpenSet(rootPath string, roots []folderNode) *ui.Set[string] {
-	if a.treeExpanded == nil {
-		a.treeExpanded = ui.NewSet[string]()
-	}
-	set := a.treeExpanded
-	set.Clear()
-	var walk func(n folderNode)
-	walk = func(n folderNode) {
-		if n.Root || len(n.Kids) > 0 {
-			if a.folderNodeOpen(n) {
-				set.Add(n.Path)
-			}
-		}
-		for _, kid := range n.Kids {
-			walk(kid)
-		}
-	}
-	for _, n := range roots {
-		walk(n)
-	}
-	// The set is what the tree follows. A row the user toggled differs from
-	// the flags, so the flags take the set's answer for every row it knows.
-	ui.Effect(func() {
-		open := map[string]bool{}
-		for _, key := range set.Keys() {
-			open[key] = true
-		}
-		var sync func(n folderNode)
-		sync = func(n folderNode) {
-			if n.Root || len(n.Kids) > 0 {
-				a.setFolderNodeOpen(n.Path, open[n.Path])
-			}
-			for _, kid := range n.Kids {
-				sync(kid)
-			}
-		}
-		for _, n := range roots {
-			sync(n)
-		}
-	})
-	return set
-}
-
 // folderNodeOpen reports whether a node shows its children.
 func (a *App) folderNodeOpen(n folderNode) bool {
 	p := cleanDisplayPath(n.Path)
@@ -893,35 +957,42 @@ func (a *App) setFolderNodeOpen(path string, open bool) {
 // folder icon, and the name, over the row's own selection and hover faces.
 func (a *App) folderTreeRow(n folderNode, r ui.TreeRow) {
 	p := cleanDisplayPath(n.Path)
-	selected := a.folderNodeSelected(n)
+	sel := a.memo(func() bool { return a.folderNodeSelected(n) })
 	row := ui.Row().Key(n.Path).Style(
 		s.Grow(1), s.MinWidth(0), s.Height(26), s.Gap(5), s.Align(s.Center),
 		s.Radius(6), s.PaddingEnd(8),
 		s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.Text.Alpha(.035))),
 	).Label(n.Name).FocusRing(true)
-	if selected {
-		row.Style(s.Background(s.Palette.Accent.Alpha(.08)))
-	}
+	row.Style(s.When(sel, s.Background(s.Palette.Accent.Alpha(.08))))
 	row.Children(func() {
-		folderColor := s.Palette.TextMuted.Alpha(.9)
-		if selected {
-			folderColor = s.Palette.Accent.Alpha(.85)
+		color := func() s.Color {
+			if sel.Get() {
+				return s.Palette.Accent.Alpha(.85)
+			}
+			return s.Palette.TextMuted.Alpha(.9)
 		}
-		icon := lucide.Folder()
-		switch {
-		case n.Archive:
-			// A container keeps its own icon: it is not a folder, and the
-			// open/closed pair would pretend its children live in the tree.
-			icon = lucide.FileArchive()
-		case n.Root || r.Expanded():
-			icon = lucide.FolderOpen()
+		icon := func(svg *ui.SVG) {
+			components.Icon(svg).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(color))
 		}
 		label := ui.Row().Style(
 			s.Grow(1), s.MinWidth(0), s.Gap(5), s.Align(s.Center), s.Radius(4),
 		)
 		label.Children(func() {
-			components.Icon(icon).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(folderColor))
+			switch {
+			case n.Archive:
+				// A container keeps its own icon: it is not a folder, and the
+				// open/closed pair would pretend its children live in the tree.
+				icon(lucide.FileArchive())
+			case n.Root:
+				icon(lucide.FolderOpen())
+			default:
+				ui.Show(func() bool { return r.Expanded() }, func() {
+					icon(lucide.FolderOpen())
+				}, func() {
+					icon(lucide.Folder())
+				})
+			}
 			components.Text(n.Name).FontSize(11.5).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
 		})
 	})
@@ -948,17 +1019,6 @@ func (a *App) folderTreeRow(n folderNode, r ui.TreeRow) {
 		}
 		a.goTo(n.Path, true)
 	})
-}
-
-// folderTreeSelectedPath is the row that stands for the folder being browsed:
-// the container row when the tab is inside an archive.
-func (a *App) folderTreeSelectedPath(roots []folderNode) string {
-	for _, n := range roots {
-		if a.folderNodeSelected(n) {
-			return n.Path
-		}
-	}
-	return ""
 }
 
 // folderNodeSelected reports whether a node is the folder being browsed. Inside
