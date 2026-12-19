@@ -148,6 +148,7 @@ pwsh tools/bench_viewer.ps1 -Go "C:\path\to\go.exe" -Runs 10 -Out docs\viewer-be
 - [发布流程](docs/发布流程.md)——构建、签名、GitHub Actions、更新清单
 - [性能基准](docs/性能基准.md)——可对照的优化数字与测试语料
 - [CHANGELOG](CHANGELOG.md)——版本历史
+- [AGENTS.md](AGENTS.md)——给编码助手与贡献者的约定（改动要同步更新 CHANGELOG）
 
 ## 来源与许可
 
