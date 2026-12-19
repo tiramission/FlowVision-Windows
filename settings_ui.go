@@ -126,8 +126,6 @@ func (a *App) settingsHeaderActions() {
 	// The heading's text sits optically higher than its buttons. Lift the
 	// action group as one unit so the badge and both buttons share the title's
 	// baseline without changing the heading height.
-	// TODO(mygo 1.0): .Gap(th.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Margin(-th.Space(1.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Margin(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Row().Style(s.AlignSelf(s.Center), s.NoShrink(true), s.Gap(th.Space(2)), s.Margin(-th.Space(1.5), 0, 0, 0)).Children(func() {
 		ui.Show(a.memo(func() bool { return a.settingsDirty() }), func() {
 			// Badge opts itself into start alignment; wrap it so the action
@@ -325,7 +323,6 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Stacked:     true,
 							Build: func() {
 								ui.Row().Style(s.Gap(8)).Children(func() {
-									// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
 									components.NumberInput(&a.draftPreload, 0, 8, 1).
 										Label("前后各预加载（张）").Width(180)
 									components.Text("张").FontSize(10.5).TextColor(s.Palette.TextMuted)
@@ -534,7 +531,6 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 // Lines gives the box room for a short list.
 func (a *App) archivePasswordsSetting() {
 	box := components.TextBox(&a.draftArchivePasswords, components.TextBoxOptions{Multiline: true})
-	// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
 	box.Label("压缩包预设密码").Placeholder("每行一条密码").FillWidth()
 }
 
@@ -651,8 +647,6 @@ func (a *App) settingsSlider(value *float64, lo, hi, step float64, label, unit s
 	ui.Row().Style(s.Width(340), s.Gap(8), s.Align(s.Center)).Children(func() {
 		components.Slider(value, lo, hi, components.SliderOptions{Step: step}).Label(label).
 			Grow(1).MinWidth(0)
-		// TODO(mygo 1.0): .Background(s.Palette.Background.Alpha(.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .BorderColor(s.Palette.Border.Alpha(.4)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(58), s.Height(22), s.Radius(7), s.Background(s.Palette.Background.Alpha(.55)), s.BorderWidth(1), s.BorderColor(s.Palette.
 			Border.Alpha(.4)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			components.Text(a.memo(func() string {
@@ -670,7 +664,6 @@ func (a *App) settingsCategoryIcon(id string, icon *ui.SVG) func(float32) {
 		if a.settingsUI.Category == id {
 			color = s.Palette.Accent
 		}
-		// TODO(mygo 1.0): .TextColor(color) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		components.Icon(icon).Style(s.Width(size), s.Height(size), s.TextColor(color))
 	}
 }

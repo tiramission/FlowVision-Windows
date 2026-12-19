@@ -354,7 +354,6 @@ func (a *App) updateVersionRow(th *ui.Theme) {
 }
 
 func (a *App) updateBody(th *ui.Theme) {
-	// TODO(mygo 1.0): this switch runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	switch a.updatePhase {
 	case UpdateChecking:
 		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center)).Children(func() {
@@ -367,7 +366,6 @@ func (a *App) updateBody(th *ui.Theme) {
 		})
 	case UpdateAvailable:
 		ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(th.Accent) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			components.Icon(lucide.Sparkles()).Style(s.Width(18), s.Height(18), s.TextColor(th.Accent))
 			ui.Column().Style(s.Gap(2)).Children(func() {
 				components.Text("发现新版本 v" + a.updateVersion).FontSize(13).Bold()
@@ -395,7 +393,6 @@ func (a *App) updateBody(th *ui.Theme) {
 		})
 	case UpdateReady:
 		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(th.Success) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			components.Icon(lucide.CircleCheck()).Style(s.Width(24), s.Height(24), s.TextColor(th.Success))
 			ui.Column().Style(s.Gap(2)).Children(func() {
 				components.Text("更新已安装").FontSize(13).Bold()
@@ -405,7 +402,6 @@ func (a *App) updateBody(th *ui.Theme) {
 		})
 	case UpdateCurrent:
 		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(th.Success) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			components.Icon(lucide.CircleCheck()).Style(s.Width(20), s.Height(20), s.TextColor(th.Success))
 			ui.Column().Style(s.Gap(2)).Children(func() {
 				components.Text("已是最新版本").FontSize(12).Bold()
@@ -415,7 +411,6 @@ func (a *App) updateBody(th *ui.Theme) {
 		})
 	case UpdateError:
 		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(th.Danger) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			components.Icon(lucide.CircleAlert()).Style(s.Width(20), s.Height(20), s.TextColor(th.Danger))
 			ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
 				components.Text("更新未完成").FontSize(12).Bold()
@@ -424,7 +419,6 @@ func (a *App) updateBody(th *ui.Theme) {
 		})
 	case UpdateDisabled:
 		ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(th.Warning) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			components.Icon(lucide.CircleAlert()).Style(s.Width(20), s.Height(20), s.TextColor(th.Warning))
 			ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
 				components.Text("此构建不能自我更新").FontSize(12).Bold()
@@ -438,8 +432,6 @@ func (a *App) updateBody(th *ui.Theme) {
 }
 
 func updateNotesCard(th *ui.Theme, notes string) {
-	// TODO(mygo 1.0): .BorderColor(th.Border.Alpha(.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(th.Surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(s.Width(s.Fill), s.Padding(12, 10), s.Radius(10), s.BorderWidth(1), s.BorderColor(th.Border.Alpha(.7)), s.Background(th.Surface)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 			components.Text("发布说明").FontSize(10.5).Bold().TextColor(th.TextMuted)

@@ -152,7 +152,6 @@ func (a *App) buildSelectMenu(panel ui.Element, tab *Tab) {
 	entries := a.selectMenuEntries(tab)
 	var rows []ui.Element
 	var enabled []bool
-	// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	for _, entry := range entries {
 		if entry.divider {
 			ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(4, 8, 4, 8), s.Background(s.Palette.
@@ -178,7 +177,6 @@ func (a *App) buildSelectMenu(panel ui.Element, tab *Tab) {
 					TextColor(s.Palette.TextMuted).MarginStart(16)
 			}
 		})
-		// TODO(mygo 1.0): this handler changes a.selectMenuOpen, a.gridMenuRefocus, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 		row.OnClick(func() {
 			a.selectMenuOpen = false
 			a.gridMenuRefocus = true

@@ -197,9 +197,6 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 	// all shows every category: search results, or a page without navigation.
 	all := searching || opts.HideSidebar
 	heading := func(title string, actions bool) {
-		// TODO(mygo 1.0): .MinHeight(t.Space(14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.MinHeight(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Padding(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Row().Style(s.Width(s.Fill), s.MinHeight(t.Space(14)), s.NoShrink(true), s.Padding(t.Space(3), t.Space(4)), s.Gap(t.Space(2))).Children(func() {
 			Text(title).Bold()
 			ui.Spacer()
@@ -217,12 +214,9 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 	}
 	return ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.Gap(0)).Children(func() {
 		if !opts.Narrow && !opts.HideSidebar {
-			// TODO(mygo 1.0): .Width(t.Space(54)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-			// TODO(mygo 1.0): .Background(s.Palette.Text.Alpha(.035)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Column().Style(s.Width(t.Space(54)), s.Height(s.Fill), s.NoShrink(true), s.Background(s.Palette.Text.Alpha(.035))).Children(func() {
 				heading(opts.Title, false)
 				if !opts.HideSearch {
-					// TODO(mygo 1.0): .Padding(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					ui.Column().Style(s.Width(s.Fill), s.Padding(0, t.Space(3), t.Space(4), t.Space(3))).Children(search)
 				}
 				ScrollView(ScrollViewOptions{}).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
@@ -237,7 +231,6 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 								for i := start; i < end; i++ {
 									category := categories[i]
 									if category.Placeholder != nil {
-										// TODO(mygo 1.0): .Padding(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 										ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(t.Space(1), t.Space(2))).Children(func() { category.Placeholder() })
 										continue
 									}
@@ -249,7 +242,6 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 									} else {
 										item = SidebarItem(category.Title, category.Icon, selected == i).Element
 									}
-									// TODO(mygo 1.0): this handler changes state.Category, selected, state.Query, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 									item.Key(category.ID).OnClick(func() {
 										state.Category = category.ID
 										selected = i
@@ -265,7 +257,6 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 								}
 								SidebarSectionWithActions(section, actions, items)
 							} else {
-								// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(t.Space(1))).Children(items)
 							}
 							start = end
@@ -287,11 +278,8 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 			selector := opts.Narrow && !opts.HideSidebar && selected >= 0
 			inlineSearch := (opts.Narrow || opts.HideSidebar) && !opts.HideSearch
 			if selector || inlineSearch {
-				// TODO(mygo 1.0): .Padding(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Column().Style(s.Width(s.Fill), s.Padding(0, t.Space(3), t.Space(3), t.Space(3)), s.Gap(t.Space(2))).Children(func() {
 					if selector {
-						// TODO(mygo 1.0): .Gap(t.Space(2)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 						ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(t.Space(2))).Children(func() {
 							section := categories[selected].Section
 							sel := Select(&state.Category)
@@ -324,11 +312,8 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 			}
 			results := SearchSettings(categories, query)
 			ScrollView(ScrollViewOptions{}).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-				// TODO(mygo 1.0): .Padding(t.Space(5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Padding(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-				// TODO(mygo 1.0): .Gap(t.Space(5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 				ui.Column().Key(state.Category).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(t.Space(5)), s.Gap(t.Space(5))).Children(func() {
 					count, lastCategory, lastGroup := 0, -1, -1
-					// TODO(mygo 1.0): this loop runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 					for _, result := range results {
 						if !all && result.Category != selected {
 							continue
@@ -345,9 +330,7 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 							}
 						}
 						if (lastCategory != result.Category || lastGroup != result.Group) && (group.Title != "" || group.Actions != nil) {
-							// TODO(mygo 1.0): .Gap(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 							ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-								// TODO(mygo 1.0): .Gap(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(t.Space(3))).Children(func() {
 									Text(group.Title).Grow(1).MinWidth(0).Wrap()
 									if group.Actions != nil {
@@ -370,19 +353,14 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 						} else {
 							row = ui.Row()
 						}
-						// TODO(mygo 1.0): .Gap is an attribute now: put s.Gap(…) in the element's Style, given a signal or a function of the state
-						// TODO(mygo 1.0): .MinWidth is an attribute now: put s.MinWidth(…) in the element's Style, given a signal or a function of the state
-						// TODO(mygo 1.0): .FillWidth is an attribute now: put s.Width(s.Fill) in the element's Style, given a signal or a function of the state
 						row.Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(t.Space(3))).Children(func() {
 							text := func() {
-								// TODO(mygo 1.0): .Gap(t.Space(1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Column().Style(s.Width(s.Fill), s.Shrink(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
 									if item.Title != "" {
 										Text(item.Title).Wrap()
 									}
 									switch {
 									case item.DescriptionContent != nil:
-										// TODO(mygo 1.0): .FontSize(t.Rem(.875)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.FontSize(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 										ui.RichText(func() { item.DescriptionContent() }).Style(s.Width(s.Fill), s.TextColor(s.Palette.TextMuted), s.FontSize(t.Rem(.875)), s.Wrap(true))
 									case item.Description != "":
 										Text(item.Description).TextColor(s.Palette.TextMuted).FontSize(t.Rem(.875)).Wrap()
@@ -390,7 +368,6 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 								})
 							}
 							if item.Leading != nil {
-								// TODO(mygo 1.0): .Gap(t.Space(3)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Gap(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 								ui.Row().Style(s.Width(s.Fill), s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Gap(t.Space(3))).Children(func() {
 									ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Children(func() { item.Leading() })
 									text()

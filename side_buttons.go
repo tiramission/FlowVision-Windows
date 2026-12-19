@@ -40,7 +40,6 @@ func (a *App) viewerSideShortcuts() {
 		}
 		seen[b] = true
 		binding := b
-		// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 		ui.Shortcut(binding.Mods, binding.Key, func() {
 			a.beginViewerShortcut(binding)
 		})

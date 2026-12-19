@@ -223,7 +223,6 @@ func (a *App) shellHairlines() {
 // header and the collapsed-sidebar title bar so the identity stays in the same
 // visual language in both layouts.
 func (a *App) brandContent() {
-	// TODO(mygo 1.0): .Background(s.Palette.Accent.Alpha(.13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(s.Width(28), s.Height(28), s.Radius(9), s.Background(s.Palette.Accent.Alpha(.13)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		components.Icon(lucide.Images).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.Accent))
 	})
@@ -337,7 +336,6 @@ func (a *App) windowControl(icon *ui.SVG, label string, danger, maximize bool, a
 // viewShortcuts keeps the original single-letter browsing keys and the
 // refresh/find keys working while the focus is outside a text field.
 func (a *App) viewShortcuts() {
-	// TODO(mygo 1.0): c.OnWindowShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown
 	ui.Shortcut(0, ui.KeyW, func() { a.up() })
 	ui.Shortcut(0, ui.KeyS, func() { a.goBack() })
 	ui.Shortcut(0, ui.KeyA, func() { a.sibling(-1) })
@@ -1149,7 +1147,6 @@ func (a *App) folderTreeNote(text string, loading bool, padStart float32) {
 		if loading {
 			components.Spinner(components.SpinnerRing).Style(s.Width(12), s.Height(12)).Label(text)
 		} else {
-			// TODO(mygo 1.0): .TextColor(s.Palette.TextMuted.Alpha(.62)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			components.Icon(lucide.Folder()).Style(s.Width(13), s.Height(13), s.TextColor(s.Palette.TextMuted.Alpha(.62)))
 		}
 		components.Text(text).FontSize(10.5).TextColor(s.Palette.TextMuted.Alpha(.88)).
@@ -1874,11 +1871,8 @@ func loadingState() {
 
 func emptyState(icon *ui.SVG, title, detail string, action func()) {
 	ui.Column().Style(s.Grow(1), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
-		// TODO(mygo 1.0): .Background(s.Palette.Accent.Alpha(.08)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .BorderColor(s.Palette.Accent.Alpha(.14)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(64), s.Height(64), s.Radius(18), s.Background(s.Palette.Accent.Alpha(.08)), s.BorderWidth(1), s.BorderColor(s.Palette.
 			Accent.Alpha(.14)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(s.Palette.Accent.Alpha(.88)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			components.Icon(icon).Style(s.Width(28), s.Height(28), s.TextColor(s.Palette.Accent.Alpha(.88)))
 		})
 		components.Text(title).FontSize(14).FontWeight(600).TextColor(s.Palette.Text).Center()

@@ -39,7 +39,6 @@ func (a *App) openHelp() {
 // dialog header, filters and footer on smaller windows.
 func helpViewportHeight() float32 {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	sz := c.Size().Peek()
 	winH := sz.Height
 	h := winH - 260
@@ -245,12 +244,10 @@ func (a *App) helpBody(filter int, narrow bool) {
 }
 
 func (a *App) helpSectionCard(section helpSection) {
-	// TODO(mygo 1.0): .BorderColor(s.Palette.Border.Alpha(.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Column().Style(s.Width(s.Fill), s.Padding(13), s.Gap(9), s.Radius(12), s.Background(s.Palette.
 		Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
 		Border.Alpha(.7))).Children(func() {
 		ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .Background(s.Palette.Accent.Alpha(.1)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			ui.Box().Style(s.Width(25), s.Height(25), s.Radius(7), s.Background(s.Palette.Accent.Alpha(.1)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				components.Icon(section.icon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
 			})
@@ -269,8 +266,6 @@ func (a *App) helpSectionCard(section helpSection) {
 func helpShortcutRow(keys, what string) {
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(25), s.Gap(10)).Children(func() {
 		components.Text(what).FontSize(11.5).TextColor(s.Palette.Text.Alpha(.84)).Grow(1).Wrap()
-		// TODO(mygo 1.0): .Background(s.Palette.SurfaceHover.Alpha(.65)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-		// TODO(mygo 1.0): .BorderColor(s.Palette.Border.Alpha(.65)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Padding(3, 7), s.Radius(5), s.Background(s.Palette.SurfaceHover.Alpha(.65)), s.BorderWidth(1), s.BorderColor(s.Palette.
 			Border.Alpha(.65))).Children(func() {
 			components.Text(keys).FontSize(10.5).FontWeight(600).SingleLine()

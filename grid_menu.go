@@ -188,7 +188,6 @@ func (a *App) renderMenuRows(panel ui.Element, entries []gridMenuEntry, closeMen
 				})
 			case entry.icon != nil:
 				mark.Children(func() {
-					// TODO(mygo 1.0): .TextColor(s.Palette.TextMuted.Alpha(.9)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 					components.Icon(entry.icon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted.Alpha(.9)))
 				})
 			}
@@ -229,7 +228,6 @@ func (a *App) menuFocusKeyboard(panel ui.Element, first, panelFocus bool, rememb
 		}
 	} else if panelFocus {
 		remember(false, false)
-		// TODO(mygo 1.0): .Focus() gives the focus once and returns nothing in 1.0 (called every frame, it kept it): in a view, .AutoFocus(); from a handler, el.Focus()
 		panel.Focus()
 	}
 

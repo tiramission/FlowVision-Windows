@@ -329,7 +329,6 @@ func (a *App) remoteDialogBody(protocol string) {
 			ui.Spacer()
 			components.Text("DPAPI 加密后存在本机，仅此账号可解").FontSize(10).TextColor(s.Palette.TextMuted).SingleLine()
 		})
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if a.remoteDraft.Protocol == remoteWebDAV {
 			ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
 				components.Switch(&a.remoteDraft.Secure, "使用 HTTPS", components.SwitchOptions{Compact: true})

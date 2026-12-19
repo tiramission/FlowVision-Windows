@@ -465,29 +465,18 @@ func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
 	t := a.tab()
 	bar := ui.Row().Style(s.Height(50), s.Padding(8, 14, 8, 14), s.Gap(8))
 	if floating {
-		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Top is an attribute now: put s.Top(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
 		bar.Style(
 			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0),
 			s.Background(th.Surface.Alpha(.94)),
 			s.BorderWidth(0, 0, 1, 0), s.BorderColor(th.Border.Alpha(.6)),
 		)
 	} else {
-		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		bar.Style(s.Background(th.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(th.Border.Alpha(.55)))
 	}
 	bar.Children(func() {
 		if it == nil {
 			// A cross-folder step in flight: the header says what is opening
 			// instead of which picture is showing.
-			// TODO(mygo 1.0): .TextColor(th.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			components.Icon(lucide.FolderOpen()).Style(s.Width(15), s.Height(15), s.TextColor(th.TextMuted))
 			components.Text("正在打开 " + a.viewer.StepTarget + "…").FontSize(13.5).FontWeight(600).SingleLine().Ellipsis("…")
 			return
@@ -496,9 +485,7 @@ func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
 		if it.Kind == "video" {
 			icon = lucide.Film()
 		}
-		// TODO(mygo 1.0): .Background(th.SurfaceHover) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(30), s.Height(30), s.Radius(8), s.Background(th.SurfaceHover), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(th.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			components.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(th.TextMuted))
 		})
 		title := ui.Column().Style(s.Grow(1), s.MinWidth(0))
@@ -528,7 +515,6 @@ func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
 		}
 		star := components.IconButton(starIcon, starLabel, components.IconButtonPlain)
 		if a.isFavorite(it.Path) {
-			// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 			star = star.Style(s.TextColor(th.Accent))
 		}
 		star.OnClick(func() {
@@ -542,7 +528,6 @@ func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
 			}
 			info := components.IconButton(lucide.Info(), infoLabel, components.IconButtonPlain)
 			if a.viewer.ShowInfo {
-				// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 				info = info.Style(s.TextColor(th.Accent))
 			}
 			info.OnClick(func() {
@@ -636,26 +621,15 @@ func (a *App) viewerFooter(it *Item, th *ui.Theme, floating, compact bool) bool 
 	a.viewerStatusChrome = true
 	bar := ui.Row().Style(s.Height(52), s.Padding(8, 12, 8, 12), s.Gap(4))
 	if floating {
-		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Bottom is an attribute now: put s.Bottom(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Right is an attribute now: put s.Right(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Left is an attribute now: put s.Left(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Absolute is an attribute now: put s.Position(s.Absolute) in the element's Style, given a signal or a function of the state
 		bar.Style(
 			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0),
 			s.Background(th.Surface.Alpha(.94)),
 			s.BorderWidth(1, 0, 0, 0), s.BorderColor(th.Border.Alpha(.6)),
 		)
 	} else {
-		// TODO(mygo 1.0): .BorderColor is an attribute now: put s.BorderColor(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .BorderWidth is an attribute now: put s.BorderWidth(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		bar.Style(s.Background(th.Surface), s.BorderWidth(1, 0, 0, 0), s.BorderColor(th.Border.Alpha(.55)))
 	}
 	bar.Children(func() {
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 		if it.Kind == "video" {
 			a.viewerVideoControls(it, th)
 		} else {
@@ -681,13 +655,11 @@ func (a *App) viewerImageControls(th *ui.Theme) {
 		OnClick(a.viewerCenter)
 	components.IconButton(lucide.RotateCw(), "顺时针旋转 (R)", components.IconButtonPlain).
 		OnClick(func() { a.viewerRotate(90) })
-	// TODO(mygo 1.0): .Background(th.Border) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 	ui.Box().Style(s.Width(1), s.Height(20), s.Background(th.Border), s.Margin(2, 6))
 }
 
 func (a *App) viewerVideoControls(it *Item, th *ui.Theme) {
 	p := a.viewer.Player
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if p == nil {
 		ui.Spacer()
 		return
@@ -759,10 +731,8 @@ func (a *App) viewerVideoControls(it *Item, th *ui.Theme) {
 	}
 	loop := components.IconButton(loopIcon, "循环播放", components.IconButtonPlain)
 	if a.settings.LoopVideo {
-		// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
 		loop = loop.Style(s.TextColor(th.Accent))
 	}
-	// TODO(mygo 1.0): this handler changes a.settings.LoopVideo, which the view now reads once: keep it in a signal (ui.NewSignal) and give the elements showing it the signal or a function
 	loop.OnClick(func() {
 		a.settings.LoopVideo = !a.settings.LoopVideo
 		_ = saveSettings(a.settings)
@@ -1402,12 +1372,7 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 
 func (a *App) viewerInfoPanel(it *Item, th *ui.Theme) {
 	c := ui.Current()
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
 	winW := c.Size().Peek().Width
-	// TODO(mygo 1.0): .Width(viewerInfoPanelWidth(winW)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Width(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .Background(th.Surface) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): .BorderColor(th.Border.Alpha(.7)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	// TODO(mygo 1.0): a border's sides are an attribute in 1.0: s.BorderWidth(s.Pad(top, end, bottom, start).Logical()) for sides that swap right to left
 	ui.Column().Style(
 		s.Width(viewerInfoPanelWidth(winW)), s.Height(s.Fill),
 		s.Background(th.Surface), s.BorderColor(th.Border.Alpha(.7)),
@@ -1415,7 +1380,6 @@ func (a *App) viewerInfoPanel(it *Item, th *ui.Theme) {
 		s.Padding(12, 14), s.Gap(10),
 	).Children(func() {
 		ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
-			// TODO(mygo 1.0): .TextColor(th.TextMuted) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.TextColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 			components.Icon(lucide.Info()).Style(s.Width(14), s.Height(14), s.TextColor(th.TextMuted))
 			components.Text("信息").FontSize(12).FontWeight(600)
 			ui.Spacer()

@@ -19,7 +19,6 @@ import (
 	mvideo "github.com/egoist/mygo/ui/video"
 )
 
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // Tab is one folder open in the window. The grid, the search field and the
 // scroll position all belong to a tab, so switching tabs restores them.
 type Tab struct {
@@ -245,8 +244,6 @@ type Viewer struct {
 	PeekButton                   int
 }
 
-// TODO(mygo 1.0): ui.Handle is gone: an ui.Element lasts as long as the element; keep it with .Ref(&el)
-// TODO(mygo 1.0): a ui.ScrollState is made with ui.NewScrollState() and bound with .TrackScroll(state); read its X(), Y(), MaxX() and MaxY(), and scroll with state.ScrollTo(x, y) (math.MaxFloat32 is the end)
 // App holds the state the native view builds from. It is only changed on the
 // main thread, or through Window.Update from a goroutine.
 type App struct {
@@ -2573,7 +2570,6 @@ func (a *App) viewerActualSize() {
 	}
 	a.clearViewerPendingActualSize()
 	bw, bh := a.viewer.Bitmap.Size()
-	// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	w, h := a.viewerCanvasSize()
 	fit := viewerFitScale(bw, bh, a.viewer.Angle, w, h)
 	if fit <= 0 {
@@ -2595,7 +2591,6 @@ func (a *App) viewerActualSizeAt(x, y, w, h float32) {
 		return
 	}
 	if w <= 0 || h <= 0 {
-		// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 		w, h = a.viewerCanvasSize()
 	}
 	if x < 0 || y < 0 {
@@ -2691,7 +2686,6 @@ func (a *App) viewerFitForDisplay() float32 {
 		return 0
 	}
 	bw, bh := a.viewer.Bitmap.Size()
-	// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	w, h := a.viewerCanvasSize()
 	return viewerFitScale(bw, bh, a.viewer.Angle, w, h)
 }
@@ -2701,7 +2695,6 @@ func (a *App) viewerZoomAt(delta, x, y, w, h float32) {
 		return
 	}
 	if w <= 0 || h <= 0 {
-		// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 		w, h = a.viewerCanvasSize()
 	}
 	if !a.viewerPointInImage(x, y, w, h) {
@@ -2729,7 +2722,6 @@ func (a *App) viewerRotate(delta float32) {
 	}
 	a.clearViewerPendingActualSize()
 	a.viewer.Angle += delta
-	// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	w, h := a.viewerCanvasSize()
 	a.clampViewerPan(w, h)
 	a.refresh()

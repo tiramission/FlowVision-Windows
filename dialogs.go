@@ -11,7 +11,6 @@ import (
 
 func dialogHeader[V ui.StringValue](icon *ui.SVG, title string, subtitle V) {
 	ui.Row().Style(s.Gap(11)).Children(func() {
-		// TODO(mygo 1.0): .Background(s.Palette.Accent.Alpha(.13)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(34), s.Height(34), s.Radius(10), s.Background(s.Palette.Accent.Alpha(.13)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			components.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.Accent))
 		})

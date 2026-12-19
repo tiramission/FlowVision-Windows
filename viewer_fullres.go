@@ -211,7 +211,6 @@ func (a *App) adjustViewerZoomForBitmapSwap(oldW, oldH, newW, newH int) {
 	if oldW <= 0 || oldH <= 0 || newW <= 0 || newH <= 0 {
 		return
 	}
-	// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	w, h := a.viewerCanvasSize()
 	oldFit := viewerFitScale(oldW, oldH, a.viewer.Angle, w, h)
 	newFit := viewerFitScale(newW, newH, a.viewer.Angle, w, h)
@@ -303,7 +302,6 @@ func (a *App) applyViewerPendingActualSize() {
 	px, py := a.viewerPendingActualX, a.viewerPendingActualY
 	pw, ph := a.viewerPendingActualW, a.viewerPendingActualH
 	bw, bh := a.viewer.Bitmap.Size()
-	// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	w, h := a.viewerCanvasSize()
 	if w <= 0 || h <= 0 {
 		w, h = pw, ph
@@ -361,7 +359,6 @@ func (a *App) maybeRequestViewerFullRes() {
 		return
 	}
 	bw, bh := a.viewer.Bitmap.Size()
-	// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	w, h := a.viewerCanvasSize()
 	if viewerBitmapPercentValue(bw, bh, a.viewer.Angle, a.viewer.Zoom, w, h, a.viewerDeviceScale()) >= 125 {
 		a.requestViewerFullRes()

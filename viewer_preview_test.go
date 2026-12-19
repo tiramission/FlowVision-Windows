@@ -255,7 +255,6 @@ func TestViewerBitmapSwapPreservesDisplayedWidth(t *testing.T) {
 	oldW, oldH := 2560, 2048
 	newW, newH := 10000, 8000
 	a.viewer.Zoom = 1.25
-	// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	w, h := a.viewerCanvasSize()
 	oldFit := viewerFitScale(oldW, oldH, a.viewer.Angle, w, h)
 	oldWidth := oldFit * a.viewer.Zoom * float32(oldW)
@@ -313,7 +312,6 @@ func TestViewerPendingActualAnchorKeepsContentUnderPointer(t *testing.T) {
 	a.viewerPendingActualH = 800
 	a.viewerPendingActualOldW = 50
 	a.viewerPendingActualOldH = 50
-	// TODO(mygo 1.0): viewerCanvasSize reads ui.Current() itself in 1.0, where this call gave it a context taken elsewhere: call it while that window's view, handlers or effects run, or keep the context in a parameter of another type
 	w, h := a.viewerCanvasSize()
 	newFit := viewerFitScale(100, 100, 0, w, h)
 	actual := clampViewerZoom(viewerActualZoom(newFit, 1), newFit, 1)
