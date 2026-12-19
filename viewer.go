@@ -362,57 +362,84 @@ func (a *App) viewerOverlay() {
 		}
 		return
 	}
+	// An empty viewer is a stale one, except while a cross-folder step is
+	// opening the neighbour: the transition has no picture by design, and
+	// closing it here would cancel the step about to fill it.
 	if a.viewer.Item == nil && !a.viewer.StepBusy {
-		// An empty viewer is a stale one, except while a cross-folder step is
-		// opening the neighbour: the transition has no picture by design, and
-		// closing it here would cancel the step about to fill it.
 		a.closeViewer()
 		return
 	}
 	// The viewer is a darkroom: neutral black chrome avoids tinting the
 	// photograph, regardless of the gallery's light or dark appearance.
 	th := c.Theme()
-	it := a.viewer.Item
-	wasOpen := a.viewer.Open
-	immersive := a.viewerImmersive()
-	// TODO(mygo 1.0): ui.DialogBase takes a signal in 1.0, not a pointer: keep a.viewer.Open in a *ui.Signal and pass it
 	ui.DialogBase(components.BindBool(&a.viewer.Open), func(backdrop, panel ui.Element) {
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
 		backdrop.Style(s.Background(s.RGBA(0, 0, 0, 0.82)))
-		// TODO(mygo 1.0): .Clip is an attribute now: put s.Overflow(s.Clip) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Background is an attribute now: put s.Background(…) in the element's Style, given a signal or a function of the state
-		// TODO(mygo 1.0): .Fill is an attribute now: put s.Width(s.Fill), s.Height(s.Fill) in the element's Style, given a signal or a function of the state
 		panel.Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background), s.Overflow(s.Clip))
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-			if immersive {
-				// The viewer fills the host window. Its title and controls are
-				// transient overlays, never a Win32 fullscreen transition.
-				a.viewerCanvas(it, th)
-				if a.viewer.ChromeVisible {
-					a.viewerHeader(it, th, true)
-					a.viewerFooter(it, th, true, false)
-				} else {
-					// The controls are gone; the readouts are not.
-					a.viewerFooter(it, th, true, true)
-				}
-			} else {
-				a.viewerHeader(it, th, false)
-				ui.Row().Style(s.Grow(1)).Children(func() {
-					a.viewerCanvas(it, th)
-					if a.viewer.ShowInfo && it != nil {
-						a.viewerInfoPanel(it, th)
-					}
-				})
-				a.viewerFooter(it, th, false, false)
-			}
-			a.viewerShortcuts(it)
+			a.viewerChrome(th)
 		})
 	})
+}
 
-	if wasOpen && !a.viewer.Open {
-		a.closeViewer()
-	}
+// viewerChromeKey covers what decides the viewer's shape: which picture, which
+// mode, and whether the bars show. Values inside the bars (zoom, position,
+// quality readouts) are bound where they show instead, so stepping a picture
+// or zooming never remakes the whole viewer.
+type viewerChromeKey struct {
+	ItemID         string
+	ItemNil        bool
+	StepBusy       bool
+	StepTarget     string
+	Immersive      bool
+	ChromeVisible  bool
+	ShowInfo       bool
+	Video          bool
+	Archive, Error bool
+}
+
+func (a *App) viewerChrome(th *ui.Theme) {
+	key := a.memo(func() viewerChromeKey {
+		it := a.viewer.Item
+		k := viewerChromeKey{
+			StepBusy: a.viewer.StepBusy, StepTarget: a.viewer.StepTarget,
+			Immersive: a.viewerImmersive(), ChromeVisible: a.viewer.ChromeVisible,
+			ShowInfo: a.viewer.ShowInfo,
+		}
+		if it == nil {
+			k.ItemNil = true
+			return k
+		}
+		k.ItemID = it.ID
+		k.Video = it.Kind == "video"
+		k.Archive = isArchivePath(it.Path)
+		k.Error = a.viewer.Err != ""
+		return k
+	})
+	ui.DynamicOn(key.Get, func(k viewerChromeKey) {
+		it := a.viewer.Item
+		if k.Immersive {
+			// The viewer fills the host window. Its title and controls are
+			// transient overlays, never a Win32 fullscreen transition.
+			a.viewerCanvas(it, th)
+			if k.ChromeVisible {
+				a.viewerHeader(it, th, true)
+				a.viewerFooter(it, th, true, false)
+			} else {
+				// The controls are gone; the readouts are not.
+				a.viewerFooter(it, th, true, true)
+			}
+		} else {
+			a.viewerHeader(it, th, false)
+			ui.Row().Style(s.Grow(1)).Children(func() {
+				a.viewerCanvas(it, th)
+				if k.ShowInfo && it != nil {
+					a.viewerInfoPanel(it, th)
+				}
+			})
+			a.viewerFooter(it, th, false, false)
+		}
+		a.viewerShortcuts(it)
+	})
 }
 
 func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
@@ -1188,7 +1215,6 @@ func viewerCursorMoved(tracked bool, x0, y0, x, y int32) bool {
 
 func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 	c := ui.Current()
-	// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
 	if it == nil {
 		// A cross-folder step in flight: the loading canvas, with the place
 		// being opened as the message. No picture exists yet.
@@ -1213,9 +1239,15 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 			a.finishViewerHold()
 		}
 		box := ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Focusable().Label("媒体查看器")
-		if a.viewerImmersive() && !a.viewer.CursorVisible {
-			box.Style(s.Cursor(s.CursorNone))
-		}
+		box.Style(s.When(a.memo(func() bool {
+			return a.viewerImmersive() && !a.viewer.CursorVisible
+		}), s.Cursor(s.CursorNone)))
+		// The canvas follows the revision in place: zoom, pan, rotation, a
+		// bitmap arriving or the readouts changing repaint without a remake.
+		ui.Effect(func() {
+			a.viewRev.Get()
+			box.Repaint()
+		})
 		box.Draw(func(p *ui.Painter, r ui.Rect) {
 			switch {
 			case it.Kind == "video" && a.viewer.Player != nil:
@@ -1729,24 +1761,46 @@ func (a *App) viewerStatusItems() []viewerStat {
 }
 
 // drawViewerStats draws the readouts inline in the control bar.
-func (a *App) drawViewerStats(th *ui.Theme) {
-	for _, stat := range a.viewerStatusItems() {
-		color := th.TextMuted.Alpha(.75)
-		if stat.Strong {
-			color = th.Text.Alpha(.85)
-		}
-		if stat.Danger {
-			color = th.Danger
-		}
-		text := components.Text(stat.Text).FontSize(10).FontWeight(600).TextColor(color).
-			Padding(2, 6).Radius(4).Background(th.Text.Alpha(.05)).Shrink(0).
-			Tooltip(stat.Tip)
-		if stat.MinWidth > 0 {
-			// A readout held to a minimum width has to centre inside it,
-			// otherwise the number sits at the left edge of its own pill.
-			text = text.Style(s.MinWidth(stat.MinWidth), s.TextAlign(s.Center))
+// viewerStatsMemo is the readouts as data, recomputed per revision and
+// compared so a change wakes only the pills that moved.
+func (a *App) viewerStatsMemo() *ui.Memo[[]viewerStat] {
+	return ui.NewMemoFunc(func() []viewerStat {
+		a.viewRev.Get()
+		return a.viewerStatusItems()
+	}, sameViewerStats)
+}
+
+func sameViewerStats(x, y []viewerStat) bool {
+	if len(x) != len(y) {
+		return false
+	}
+	for i := range x {
+		if x[i] != y[i] {
+			return false
 		}
 	}
+	return true
+}
+
+func (a *App) drawViewerStats(th *ui.Theme) {
+	stats := a.viewerStatsMemo()
+	ui.For(stats, func(st viewerStat) string { return st.Text }, func(st viewerStat) {
+		color := th.TextMuted.Alpha(.75)
+		if st.Strong {
+			color = th.Text.Alpha(.85)
+		}
+		if st.Danger {
+			color = th.Danger
+		}
+		text := components.Text(st.Text).FontSize(10).FontWeight(600).TextColor(color).
+			Padding(2, 6).Radius(4).Background(th.Text.Alpha(.05)).Shrink(0).
+			Tooltip(st.Tip)
+		if st.MinWidth > 0 {
+			// A readout held to a minimum width has to centre inside it,
+			// otherwise the number sits at the left edge of its own pill.
+			text.Style(s.MinWidth(st.MinWidth), s.TextAlign(s.Center))
+		}
+	})
 }
 
 // drawViewerStatsFloat draws the same readouts as one pill over the photo, for
@@ -1755,29 +1809,25 @@ func (a *App) drawViewerStats(th *ui.Theme) {
 // pass-through so a drag or a double click near the bottom edge still reaches
 // the canvas.
 func (a *App) drawViewerStatsFloat(th *ui.Theme) {
-	stats := a.viewerStatusItems()
-	if len(stats) == 0 {
-		return
-	}
-	row := ui.Row().Style(s.Padding(4, 10), s.Radius(999), s.Gap(8), s.Background(s.RGBA(0, 0, 0, 0.45)), s.Align(s.Center)).PassThrough(true)
-	row.Children(func() {
-		for i, stat := range stats {
-			if i > 0 {
-				components.Text("·").FontSize(10).TextColor(th.Text.Alpha(.45)).PassThrough(true)
-			}
-			// The pill sits on a photograph, not on a bar, so the quiet state
-			// still has to carry against a bright sky: th.TextMuted is tuned for
-			// the bar and disappears here.
-			color := th.Text.Alpha(.7)
-			if stat.Strong {
-				color = th.Text
-			}
-			if stat.Danger {
-				color = th.Danger
-			}
-			components.Text(stat.Text).FontSize(10).FontWeight(600).TextColor(color).
-				PassThrough(true).Tooltip(stat.Tip)
-		}
+	stats := a.viewerStatsMemo()
+	ui.Show(ui.NewMemo(func() bool { return len(stats.Get()) > 0 }), func() {
+		row := ui.Row().Style(s.Padding(4, 10), s.Radius(999), s.Gap(8), s.Background(s.RGBA(0, 0, 0, 0.45)), s.Align(s.Center)).PassThrough(true)
+		row.Children(func() {
+			ui.For(stats, func(st viewerStat) string { return st.Text }, func(st viewerStat) {
+				// The pill sits on a photograph, not on a bar, so the quiet
+				// state still has to carry against a bright sky: th.TextMuted
+				// is tuned for the bar and disappears here.
+				color := th.Text.Alpha(.7)
+				if st.Strong {
+					color = th.Text
+				}
+				if st.Danger {
+					color = th.Danger
+				}
+				components.Text(st.Text).FontSize(10).FontWeight(600).TextColor(color).
+					PassThrough(true).Tooltip(st.Tip)
+			})
+		})
 	})
 }
 
