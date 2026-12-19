@@ -118,7 +118,7 @@ func (a *App) shell() {
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
 				a.titleBar()
-				a.legacy(a.toolbar)
+				a.toolbar()
 				a.legacy(a.content)
 				a.statusBar()
 			})
@@ -1228,241 +1228,310 @@ func (a *App) tabCloseButton(tabName string, active bool) ui.Element {
 
 func (a *App) toolbar() {
 	c := ui.Current()
-	tab := a.tab()
-	if tab == nil {
-		return
-	}
-	// TODO(mygo 1.0): c.Size() returns a ui.Reader[ui.Size] (.Get().Width, .Get().Height) in 1.0: read it with Get in a binding to follow it
-	winW := c.Size().Peek().Width
-	compact := winW < 1120
-	searchVisible := !compact || a.searchOpen || tab.Query != "" || a.focusSearch
-
-	buildSearch := func() {
-		if !searchVisible {
-			components.IconButton(lucide.Search(), "搜索 (Ctrl+F)", components.IconButtonPlain).
-				OnClick(func() {
-					a.searchOpen = true
-					a.focusSearch = true
-					a.refresh()
-				})
+	// The command row belongs to the active tab: the search field and the sort
+	// select bind to that tab's fields, so the row is keyed by the tab and is
+	// made anew when another tab becomes active; inside it everything follows
+	// signals.
+	ui.DynamicOn(a.memo(func() int {
+		if t := a.tab(); t != nil {
+			return t.ID
+		}
+		return -1
+	}).Get, func(id int) {
+		tab := a.tab()
+		if tab == nil || id < 0 {
 			return
 		}
-		width := float32(230)
-		if compact {
-			width = 150
-		}
-		ui.Box().Key(fmt.Sprintf("search-%d", tab.ID)).Style(s.Width(width), s.MinWidth(120)).Children(func() {
-			placeholder := "搜索此文件夹"
-			if isArchivePath(tab.Path) {
-				placeholder = "搜索此压缩包"
-			} else if isRemotePath(tab.Path) {
-				placeholder = "搜索此远程位置"
-			} else if tab.recursive(a.settings.Recursive) {
-				placeholder = "搜索（含子文件夹）"
-			}
-			// TODO(mygo 1.0): Bind is gone: keep the element with .Ref(&el)
-			components.TextBox(&tab.Query, components.TextBoxOptions{
-				LeadingIcon: lucide.Search(),
-			}).Placeholder(placeholder).Label("搜索").Style(s.Width(s.Fill)).Ref(&a.searchHandle)
-		})
-		if a.focusSearch {
-			a.searchHandle.Focus()
-			a.focusSearch = false
-		}
-		if tab.Query != tab.AppliedQuery {
+		a.toolbarFor(c, tab)
+	})
+}
+
+func filterIndexOf(filter string) int {
+	switch filter {
+	case "view":
+		return 1
+	case "image":
+		return 2
+	case "video":
+		return 3
+	}
+	return 0
+}
+
+func (a *App) toolbarFor(c *ui.Context, tab *Tab) {
+	compact := a.memo(func() bool { return c.Size().Get().Width < 1120 })
+	searchVisible := a.memo(func() bool {
+		return !compact.Get() || a.searchOpen || tab.Query != "" || a.focusSearch
+	})
+	// A text edit reaches the field through the input's signal; folding it
+	// into the filtered list is done when the query moves.
+	query := a.memo(func() string { return tab.Query })
+	ui.Effect(func() {
+		if query.Get() != tab.AppliedQuery {
 			tab.refilter()
 			a.refresh()
 		}
-		if tab.Query != "" {
-			components.IconButton(lucide.X(), "清除搜索", components.IconButtonCompact).
-				OnClick(func() {
-					tab.Query = ""
-					tab.refilter()
-					if compact {
-						a.searchOpen = false
-					}
-					a.refresh()
-				})
-		} else if compact {
-			components.IconButton(lucide.X(), "收起搜索", components.IconButtonCompact).
-				OnClick(func() {
-					a.searchOpen = false
-					a.refresh()
-				})
-		}
-	}
-
-	buildFilter := func() {
-		index := 0
-		switch tab.Filter {
-		case "view":
-			index = 1
-		case "image":
-			index = 2
-		case "video":
-			index = 3
-		}
-		// 全部 is everything the folder holds; 视图 is the quiet gallery:
-		// pictures and videos, folders kept for navigation.
-		values := []string{"all", "view", "image", "video"}
-		tabs := components.Tabs(&index, components.TabsSegmented, "全部", "视图", "图片", "视频")
-		// Segmented tabs align to the top of their track by default. The command
-		// row centers its controls, so opt the track into the row's center line.
-		tabs.List.Style(s.AlignSelf(s.Center))
-		tabs.List.Label("显示内容，文件夹始终保留")
-		// A click on a tab picks the filter in the same pass, so the grid behind
-		// it is refiltered before the next frame is drawn.
-		if tabs.Chosen >= 0 && tabs.Chosen < len(values) {
-			a.setMediaFilter(tab, values[tabs.Chosen])
-		}
-	}
-
-	// Sort field and direction are one control. They act on the same setting —
-	// which order the folder is in — and as two neighbours, a bordered select
-	// next to a bare arrow, they read as unrelated buttons.
-	//
-	// Sort field and direction are one control: one row per field, and the
-	// direction is a property of the field already in use. Choosing the field
-	// that is already sorted flips it, the way a column header does in a file
-	// list; choosing another switches to it, ascending. Listing both directions
-	// as separate rows would double the menu for one setting, and a button
-	// nested in the trigger is invisible to the accessibility tree.
-	buildSort := func() {
-		sortWidth := float32(104)
-		if compact {
-			sortWidth = 92
-		}
-		// TODO(mygo 1.0): c.Key is gone: give an element its key with .Key(k), and keyed rows with ui.For
-		sortSel := components.Select(&tab.Sort)
-		sortSel.Trigger.Width(sortWidth).Label("排序方式，再次选择同一项切换升序降序")
-		sortSel.Trigger.Children(func() {
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(3)).Children(func() {
-				components.Icon(sortDirectionIcon(tab.Desc)).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.
-					TextMuted), s.NoShrink(true))
-				components.Text(sortLabel(tab.Sort)).Grow(1).MinWidth(0).
-					SingleLine().FontSize(12).TextColor(s.Palette.Text)
-			})
-		})
-		sortSel.Arrow()
-		// A click on the field already in use does not change the select's
-		// value, so its Changed stays quiet; the row reports the click itself.
-		// The field is captured before the select runs, because applying the
-		// click already writes the new one into tab.Sort.
-		beforeSort := tab.Sort
-		sortSel.Popup(func(panel ui.Element) {
-			for _, key := range []string{"name", "date", "size", "type"} {
-				key := key
-				item := sortSel.Item(key)
-				item.Children(func() {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
-						components.Text(sortLabel(key)).Grow(1).SingleLine()
-						if key == tab.Sort {
-							// The direction belongs to the field in use, so it
-							// shows on that row only.
-							ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
-								components.Text(sortDirectionLabel(tab.Desc)).FontSize(10).
-									TextColor(s.Palette.TextMuted)
-								components.Icon(sortDirectionIcon(tab.Desc)).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.
-									TextMuted))
-							})
-						}
-					})
-				})
-				item.OnClick(func() {
-					// The select writes the new field into tab.Sort; choosing the
-					// field already in use changes nothing there, so that click
-					// is what flips the direction.
-					if key == beforeSort {
-						a.later(func() {
-							tab.Desc = !tab.Desc
-							a.persist()
-							a.loadTab(tab, true)
-						})
-						return
-					}
-					a.later(func() {
-						tab.Sort, tab.Desc = key, false
-						a.persist()
-						a.loadTab(tab, true)
-					})
-				})
-			}
-		})
-	}
-
-	// Recursive scanning, card captions and hidden files are set-and-forget
-	// options. Search, media filtering, sorting and navigation stay in the
-	// command row; secondary navigation and folder actions live here. The
-	// menu itself is the shared self-drawn one: its rows carry icons, which the
-	// shared Menu component does not offer.
+	})
 
 	divider := func() {
-		// TODO(mygo 1.0): .Background(s.Palette.Border.Alpha(.55)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.Background(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
 		ui.Box().Style(s.Width(1), s.Height(20), s.Background(s.Palette.Border.Alpha(.55)), s.Margin(2, 6))
 	}
 
-	// TODO(mygo 1.0): .BorderColor(s.Palette.Border.Alpha(.5)) became an attribute of a style made once, as the view runs once: if it changes, give the attribute a signal or a function reading signals, s.BorderColor(func() … {…}), or the style s.Dynamic(func() s.Attr {…})
-	ui.Row().Style(s.Height(toolbarHeight), s.Width(s.Fill), s.Padding(0, 14), s.Gap(4), s.Align(s.Center), s.Background(s.Palette.
-		Background), s.BorderColor(s.Palette.
-		Border.Alpha(.5)), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-		components.IconButton(lucide.ArrowLeft(), "返回", components.IconButtonPlain).
-			Disabled(len(tab.History) == 0).OnClick(func() { a.goBack() })
+	ui.Row().Style(s.Height(toolbarHeight), s.Width(s.Fill), s.Padding(0, 14), s.Gap(4), s.Align(s.Center),
+		s.Background(s.Palette.Background), s.BorderColor(s.Palette.Border.Alpha(.5)), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+		back := components.IconButton(lucide.ArrowLeft(), "返回", components.IconButtonPlain)
+		back.Disabled(a.memo(func() bool { return len(tab.History) == 0 }))
+		back.OnClick(func() { a.goBack() })
 		components.IconButton(lucide.ArrowUp(), "上一级", components.IconButtonPlain).
 			OnClick(a.up)
 		divider()
 
-		// TODO(mygo 1.0): this if runs once, as the view is made: if it depends on state, use ui.Show, ui.For or ui.Dynamic
-		if crumbs, paths := breadcrumbItems(tab.Path, tab.Name); len(crumbs) > 0 && !compact {
-			chosen := -1
-			ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
-				b := components.Breadcrumbs(crumbs, &chosen)
-				b.Label("当前位置：" + tab.Path)
-				if b.Changed() && chosen >= 0 && chosen < len(paths) {
-					path := paths[chosen]
-					a.later(func() { a.goTo(path, true) })
-				}
-			})
-		} else if compact && searchVisible {
+		// The lead of the command row: the breadcrumb trail, a spacer while a
+		// compact window shows search, or the folder name when there is no
+		// trail to show.
+		type lead int
+		const (
+			leadCrumbs lead = iota
+			leadSpacer
+			leadName
+		)
+		leadKind := a.memo(func() lead {
+			crumbs, _ := breadcrumbItems(tab.Path, tab.Name)
+			if len(crumbs) > 0 && !compact.Get() {
+				return leadCrumbs
+			}
+			if compact.Get() && searchVisible.Get() {
+				return leadSpacer
+			}
+			return leadName
+		})
+		ui.Show(a.memo(func() bool { return leadKind.Get() == leadCrumbs }), func() {
+			a.toolbarCrumbs(tab)
+		})
+		ui.Show(a.memo(func() bool { return leadKind.Get() == leadSpacer }), func() {
 			ui.Spacer()
-		} else {
-			components.Text(tab.Name).FontSize(13).FontWeight(600).SingleLine().Ellipsis("…")
-		}
+		})
+		ui.Show(a.memo(func() bool { return leadKind.Get() == leadName }), func() {
+			components.Text(a.memo(func() string { return tab.Name })).FontSize(13).FontWeight(600).
+				SingleLine().Ellipsis("…")
+		})
 
 		// Star the folder being viewed. This keeps a place, unlike the
 		// favorites folder, which collects images and videos.
-		if path := tab.Path; path != "" && !isFavoritesPath(path) && !isRemotePath(path) && !isArchivePath(path) {
-			starred := a.isStarredPath(path)
-			icon := lucide.Star()
-			label := "收藏此路径"
-			if starred {
-				label = "取消收藏此路径"
-			}
-			button := components.IconButton(icon, label, components.IconButtonPlain)
-			if starred {
-				// TODO(mygo 1.0): .TextColor is an attribute now: put s.TextColor(…) in the element's Style, given a signal or a function of the state
+		ui.Show(a.memo(func() bool {
+			p := tab.Path
+			return p != "" && !isFavoritesPath(p) && !isRemotePath(p) && !isArchivePath(p)
+		}), func() {
+			ui.Show(a.memo(func() bool { return a.isStarredPath(tab.Path) }), func() {
+				button := components.IconButton(lucide.Star(), "取消收藏此路径", components.IconButtonPlain)
 				button.Style(s.TextColor(s.Palette.Accent))
-			}
-			button.OnClick(func() {
-				a.later(func() { a.toggleStarredPath(path) })
+				button.OnClick(func() {
+					p := tab.Path
+					a.later(func() { a.toggleStarredPath(p) })
+				})
+			}, func() {
+				button := components.IconButton(lucide.Star(), "收藏此路径", components.IconButtonPlain)
+				button.OnClick(func() {
+					p := tab.Path
+					a.later(func() { a.toggleStarredPath(p) })
+				})
 			})
-		}
+		})
 
-		buildSearch()
-		buildFilter()
-		buildSort()
+		a.toolbarSearch(tab, compact, searchVisible)
+		a.toolbarFilter(tab)
+		a.toolbarSort(tab, compact)
 		divider()
 		// Refresh sits outside the overflow menu: it is the one action used
 		// repeatedly while browsing, and hiding it behind a menu made a folder
 		// refresh a two-step operation.
 		components.IconButton(lucide.RefreshCw(), "刷新 (F5)", components.IconButtonPlain).
 			OnClick(func() {
-				t := tab
-				a.later(func() { a.loadTab(t, false) })
+				a.later(func() { a.loadTab(tab, false) })
 			})
 		a.buildViewMenuButton()
-		if !a.sidebar {
+		ui.Show(a.memo(func() bool { return !a.sidebar }), func() {
 			components.IconButton(lucide.Settings(), "设置", components.IconButtonPlain).
 				OnClick(a.openSettings)
+		})
+	})
+}
+
+// toolbarCrumbs is the path trail, made anew as the folder changes.
+func (a *App) toolbarCrumbs(tab *Tab) {
+	ui.DynamicOn(a.memo(func() string { return tab.Path + "\x00" + tab.Name }).Get, func(string) {
+		crumbs, paths := breadcrumbItems(tab.Path, tab.Name)
+		if len(crumbs) == 0 {
+			return
+		}
+		ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
+			ui.Breadcrumbs(crumbs, func(i int) {
+				if i >= 0 && i < len(paths) {
+					path := paths[i]
+					a.later(func() { a.goTo(path, true) })
+				}
+			}).Style(s.Width(s.Fill), s.MinWidth(0)).Label("当前位置：" + tab.Path)
+		})
+	})
+}
+
+// toolbarSearch is the search field, the button that shows it in a compact
+// window, and the buttons beside it.
+func (a *App) toolbarSearch(tab *Tab, compact, searchVisible *ui.Memo[bool]) {
+	ui.Show(a.memo(func() bool { return !searchVisible.Get() }), func() {
+		components.IconButton(lucide.Search(), "搜索 (Ctrl+F)", components.IconButtonPlain).
+			OnClick(func() {
+				a.searchOpen = true
+				a.focusSearch = true
+				a.refresh()
+			})
+	})
+	ui.Show(searchVisible, func() {
+		ui.Box().Key(fmt.Sprintf("search-%d", tab.ID)).Style(
+			s.Width(a.memo(func() float32 {
+				if compact.Get() {
+					return 150
+				}
+				return 230
+			})), s.MinWidth(120)).Children(func() {
+			placeholder := a.memo(func() string {
+				if isArchivePath(tab.Path) {
+					return "搜索此压缩包"
+				}
+				if isRemotePath(tab.Path) {
+					return "搜索此远程位置"
+				}
+				if tab.recursive(a.settings.Recursive) {
+					return "搜索（含子文件夹）"
+				}
+				return "搜索此文件夹"
+			})
+			box := components.TextBox(&tab.Query, components.TextBoxOptions{LeadingIcon: lucide.Search()})
+			box.Label("搜索").Style(s.Width(s.Fill)).Ref(&a.searchHandle)
+			components.SetPlaceholder(box, placeholder)
+		})
+		// A focus request (Ctrl+F, or the compact search button) is served
+		// once the field exists.
+		ui.Effect(func() {
+			if a.memo(func() bool { return a.focusSearch }).Get() {
+				a.focusSearch = false
+				a.searchHandle.Focus()
+			}
+		})
+		ui.Show(a.memo(func() bool { return tab.Query != "" }), func() {
+			components.IconButton(lucide.X(), "清除搜索", components.IconButtonCompact).
+				OnClick(func() {
+					tab.Query = ""
+					tab.refilter()
+					if compact.Get() {
+						a.searchOpen = false
+					}
+					a.refresh()
+				})
+		}, func() {
+			ui.Show(compact, func() {
+				components.IconButton(lucide.X(), "收起搜索", components.IconButtonCompact).
+					OnClick(func() {
+						a.searchOpen = false
+						a.refresh()
+					})
+			})
+		})
+	})
+}
+
+// toolbarFilter is the segmented media filter: 全部 is everything the folder
+// holds; 视图 is the quiet gallery: pictures and videos, folders kept for
+// navigation.
+func (a *App) toolbarFilter(tab *Tab) {
+	index := filterIndexOf(tab.Filter)
+	values := []string{"all", "view", "image", "video"}
+	tabs := components.Tabs(&index, components.TabsSegmented, "全部", "视图", "图片", "视频")
+	// Segmented tabs align to the top of their track by default. The command
+	// row centers its controls, so opt the track into the row's center line.
+	tabs.List.Style(s.AlignSelf(s.Center))
+	tabs.List.Label("显示内容，文件夹始终保留")
+	// The chosen segment follows the tab's filter, so a filter set elsewhere
+	// (the empty state's 显示全部) moves it too.
+	want := a.memo(func() int { return filterIndexOf(tab.Filter) })
+	ui.Effect(func() {
+		if v := want.Get(); tabs.Sig.Peek() != v {
+			tabs.Sig.Set(v)
+		}
+	})
+	// A click on a segment picks the filter.
+	ui.Watch(tabs.Sig.Get, func(v, prev int) {
+		if v == prev || v < 0 || v >= len(values) {
+			return
+		}
+		a.later(func() { a.setMediaFilter(tab, values[v]) })
+	})
+}
+
+// toolbarSort is the sort field and direction in one control: one row per
+// field, and the direction is a property of the field already in use.
+// Choosing the field that is already sorted flips it, the way a column header
+// does in a file list; choosing another switches to it, ascending.
+func (a *App) toolbarSort(tab *Tab, compact *ui.Memo[bool]) {
+	sortSel := components.Select(&tab.Sort)
+	sortSel.Trigger.Style(s.Width(a.memo(func() float32 {
+		if compact.Get() {
+			return 92
+		}
+		return 104
+	}))).Label("排序方式，再次选择同一项切换升序降序")
+	sortSel.Trigger.Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(3)).Children(func() {
+			ui.Show(a.memo(func() bool { return tab.Desc }), func() {
+				components.Icon(lucide.ArrowDown()).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			}, func() {
+				components.Icon(lucide.ArrowUp()).Style(s.Width(12), s.Height(12), s.TextColor(s.Palette.TextMuted), s.NoShrink(true))
+			})
+			components.Text(a.memo(func() string { return sortLabel(tab.Sort) })).Grow(1).MinWidth(0).
+				SingleLine().FontSize(12).TextColor(s.Palette.Text)
+		})
+	})
+	sortSel.Arrow()
+	sortSel.Popup(func(panel ui.Element) {
+		// The field is read as the options open: choosing it is what flips the
+		// direction, and the select has already written the new one by then.
+		beforeSort := tab.Sort
+		for _, key := range []string{"name", "date", "size", "type"} {
+			key := key
+			item := sortSel.Item(key)
+			item.Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+					components.Text(sortLabel(key)).Grow(1).SingleLine()
+					if key == tab.Sort {
+						// The direction belongs to the field in use, so it
+						// shows on that row only.
+						ui.Row().Style(s.Align(s.Center), s.Gap(3)).Children(func() {
+							components.Text(sortDirectionLabel(tab.Desc)).FontSize(10).
+								TextColor(s.Palette.TextMuted)
+							components.Icon(sortDirectionIcon(tab.Desc)).Style(s.Width(11), s.Height(11), s.TextColor(s.Palette.
+								TextMuted))
+						})
+					}
+				})
+			})
+			item.OnClick(func() {
+				// The select writes the new field into tab.Sort; choosing the
+				// field already in use changes nothing there, so that click is
+				// what flips the direction.
+				if key == beforeSort {
+					a.later(func() {
+						tab.Desc = !tab.Desc
+						a.persist()
+						a.loadTab(tab, true)
+					})
+					return
+				}
+				a.later(func() {
+					tab.Sort, tab.Desc = key, false
+					a.persist()
+					a.loadTab(tab, true)
+				})
+			})
 		}
 	})
 }

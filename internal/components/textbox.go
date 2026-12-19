@@ -141,6 +141,17 @@ func (b *TextBoxControl) Placeholder(v string) *TextBoxControl {
 	return b
 }
 
+// SetPlaceholder sets the hint shown while the field is empty, from a string,
+// function, signal or memo giving one.
+func SetPlaceholder[V ui.StringValue](b *TextBoxControl, v V) *TextBoxControl {
+	if e, ok := b.inputWidget(); ok {
+		e.Placeholder(v)
+	} else if e, ok := b.areaWidget(); ok {
+		e.Placeholder(v)
+	}
+	return b
+}
+
 // Password masks a single-line field.
 func (b *TextBoxControl) Password(on bool) *TextBoxControl {
 	if e, ok := b.inputWidget(); ok {

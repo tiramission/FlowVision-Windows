@@ -31,6 +31,9 @@ type TabsParts struct {
 	// was: a click runs after the build that made the tabs, so the next build
 	// reads it and acts on it.
 	Chosen int
+	// Sig is the chosen index as a signal: a click writes it, and a caller
+	// that syncs it from the app's field follows both ways.
+	Sig *ui.Signal[int]
 }
 
 // Tabs creates a row of tabs showing labels, of which *selected is the index of
@@ -102,5 +105,6 @@ func Tabs(selected *int, variant TabsVariant, labels ...string) TabsParts {
 		}
 	})
 	parts.List = list
+	parts.Sig = sig
 	return *parts
 }
