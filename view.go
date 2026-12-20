@@ -786,6 +786,10 @@ func (a *App) folderTree(tab *Tab) {
 	}
 	fill()
 	tree.Expanded(set)
+	// The tree's own chosen style is a solid accent block; the sidebar's
+	// language is a quiet tint with the normal text, as the navigation rows
+	// above use.
+	tree.SelectionColor(ui.Current().Theme().Selection)
 	// A row the user toggles writes back into the app's flags.
 	ui.WatchFunc(set.Keys, func(keys, _ []string) {
 		open := map[string]bool{}
@@ -985,8 +989,16 @@ func (a *App) folderTreeRow(n folderNode, r ui.TreeRow) {
 		s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.Text.Alpha(.035))),
 	).Label(n.Name).FocusRing(true)
-	row.Style(s.When(sel, s.Background(s.Palette.Accent.Alpha(.08))))
+
 	row.Children(func() {
+		// The arrow's ink follows the selection: accent while this row is the
+		// folder being browsed, muted otherwise.
+		arrowInk := a.memo(func() s.Color {
+			if sel.Get() {
+				return s.Palette.Accent
+			}
+			return s.Palette.TextMuted.Alpha(.85)
+		})
 		if r.HasChildren() {
 			// The arrow toggles the row and takes the press itself.
 			arrow := func(open bool) {
@@ -997,7 +1009,7 @@ func (a *App) folderTreeRow(n folderNode, r ui.TreeRow) {
 						a.refresh()
 					}).
 					Draw(func(p *ui.Painter, rr ui.Rect) {
-						drawFolderTreeArrow(p, rr, open, s.Palette.TextMuted.Alpha(.85))
+						drawFolderTreeArrow(p, rr, open, arrowInk.Get())
 					})
 			}
 			ui.Show(func() bool { return r.Expanded() }, func() {
@@ -1011,7 +1023,7 @@ func (a *App) folderTreeRow(n folderNode, r ui.TreeRow) {
 		}
 		color := func() s.Color {
 			if sel.Get() {
-				return s.Palette.Accent.Alpha(.85)
+				return s.Palette.Accent
 			}
 			return s.Palette.TextMuted.Alpha(.9)
 		}
