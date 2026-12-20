@@ -131,12 +131,12 @@ func applyThemePreferences(t *ui.Theme) {
 	}
 }
 
-// drawInterfaceText paints one line of custom-drawn text in the interface
-// font. Painter.Text lays text out with the platform's default family, which
-// left the grid captions and the viewer HUD in the system font while every
-// component already used the theme's family.
-func drawInterfaceText(p *ui.Painter, x, y float32, s string, size float32, weight int, c style.Color) {
-	p.RichText(x, y, 0, ui.Span{Text: s, Style: style.Of(style.FontSize(size), style.FontWeight(style.Weight(weight)), style.TextColor(c))})
+// shapeInterfaceText uses the window's current font and text system. Draw the
+// returned layout directly so its width and baseline match the rendered text.
+// A width of zero lays out the full line.
+func shapeInterfaceText(p *ui.Painter, text string, size float32, weight int, width float32) *ui.TextLayout {
+	return p.ShapeText(text, style.Of(style.FontSize(size), style.FontWeight(style.Weight(weight)),
+		style.SingleLine(true), style.Ellipsis("…")), width)
 }
 
 // inkRiseAt is how far above the baseline a label's ink centres, as a share of
@@ -171,82 +171,12 @@ func inkRise(size float32) float32 {
 	return table[len(table)-1].rise
 }
 
-// drawCenteredText paints one line of text centred on a box's vertical middle
-// by its ink rather than its line box. The line box carries the font's full
-// ascent and descent, while a short string fills only a band inside it, so
-// placing the line box at the middle leaves the ink off centre — by a few
-// pixels once the interface font is pinned to a CJK-first family, which is why
-// labels in pills sat away from the middle.
-func drawCenteredText(p *ui.Painter, box ui.Rect, x float32, s string, size float32, weight int, c style.Color) {
-	p.RichText(x, box.Y+textCentreOffset(box.H, s, size, weight), 0,
-		ui.Span{Text: s, Style: style.Of(style.FontSize(size), style.FontWeight(style.Weight(weight)), style.TextColor(c))})
-}
-
-// textCentreOffset is how far below a box's top a line of text must start so
-// that its ink sits on the box's middle. boxH is the height to centre in — the
-// pill's, not the text's own line box, which is shorter and would centre the
-// text on itself instead of on the pill.
-func textCentreOffset(boxH float32, s string, size float32, weight int) float32 {
-	if size <= 0 || s == "" {
+// textCentreOffset positions a pill's label by the centre of its ink. Use the
+// baseline of the actual layout, including when the window selects MiSans.
+func textCentreOffset(boxH float32, layout *ui.TextLayout, size float32) float32 {
+	if len(layout.Lines) == 0 {
 		return boxH / 2
 	}
-	baseline, ok := firstLineOf(s, size, weight)
-	if !ok {
-		return boxH / 2
-	}
-	// The layout gives the baseline; the ink's middle sits a little above it.
-	// RichText places a line by its top-left corner, so the offset from the
-	// box's top is where the ink's middle lands below that corner.
-	inkCentre := baseline - size*inkRise(size)
+	inkCentre := layout.Lines[0].Baseline - size*inkRise(size)
 	return boxH/2 - inkCentre
-}
-
-// firstLineOf lays out s as the interface draws it and returns its baseline,
-// which the ink is measured from.
-func firstLineOf(s string, size float32, weight int) (float32, bool) {
-	l := ui.ShapeText(s, style.Of(style.FontSize(size), style.FontWeight(style.Weight(weight))), 0)
-	if l == nil || len(l.Lines) == 0 {
-		return 0, false
-	}
-	return l.Lines[0].Baseline, true
-}
-
-// ellipsizeText shortens s with an ellipsis until it fits width at the given
-// size, so a label can be drawn inside a box without running past its edge.
-// It returns s unchanged when it already fits, and keeps at least one character
-// when even that does not.
-func ellipsizeText(p *ui.Painter, s string, size float32, weight int, width float32) string {
-	if width <= 0 || s == "" {
-		return ""
-	}
-	measure := func(t string) float32 {
-		w := measureText(t, size, weight)
-		return w
-	}
-	if measure(s) <= width {
-		return s
-	}
-	const ellipsis = "…"
-	runes := []rune(s)
-	// Binary search the longest prefix that fits with the ellipsis appended.
-	lo, hi := 0, len(runes)
-	for lo < hi {
-		mid := (lo + hi + 1) / 2
-		if measure(string(runes[:mid])+ellipsis) <= width {
-			lo = mid
-		} else {
-			hi = mid - 1
-		}
-	}
-	if lo <= 0 {
-		return ellipsis
-	}
-	return string(runes[:lo]) + ellipsis
-}
-
-// measureText is the width of a run of interface text at a size and weight,
-// for laying out what a Draw places by hand.
-func measureText(s string, size float32, weight int) float32 {
-	l := ui.ShapeText(s, style.Of(style.FontSize(size), style.FontWeight(style.Weight(weight))), 0)
-	return l.Width
 }

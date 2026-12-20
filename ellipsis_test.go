@@ -7,66 +7,37 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// TestEllipsizeTextFitsTheWidth covers the label that ran past its pill: a long
-// name must be shortened until it fits, and a name that already fits must be
-// left alone.
+// The same one-line layout bounds both a filename and its ellipsis, even
+// when CJK text and multi-code-point characters share a caption.
 func TestEllipsizeTextFitsTheWidth(t *testing.T) {
-	const size, weight = float32(11), 500
-	long := "2024_12_07_20_56_48_3028461.jpeg"
-
-	var measured map[string]float32
-	var results map[float32]string
-	var empty string
-	ui.NewTester(func() {
-		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
-			if measured != nil {
-				return
+	registerShippedFont(t)
+	const label = "假期照片_👩‍💻_café_2024_12_07_20_56_48.jpeg"
+	const size, weight = float32(11), 400
+	widths := []float32{40, 80, 100}
+	var full, roomy *ui.TextLayout
+	var shortened []*ui.TextLayout
+	tt := ui.NewTester(func() {
+		theme := ui.LightTheme()
+		theme.Font = "MeasureMiSans"
+		ui.Current().SetTheme(theme)
+		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, _ ui.Rect) {
+			full = shapeInterfaceText(p, label, size, weight, 0)
+			roomy = shapeInterfaceText(p, label, size, weight, full.Width+10)
+			shortened = shortened[:0]
+			for _, width := range widths {
+				shortened = append(shortened, shapeInterfaceText(p, label, size, weight, width))
 			}
-			measured = map[string]float32{}
-			results = map[float32]string{}
-			m := func(s string) float32 {
-				if w, ok := measured[s]; ok {
-					return w
-				}
-				w := measureText(s, size, weight)
-				measured[s] = w
-				return w
-			}
-			full := m(long)
-			if full <= 100 {
-				return
-			}
-			for _, width := range []float32{40, 80, 100, full - 1} {
-				results[width] = ellipsizeText(p, long, size, weight, width)
-			}
-			results[-1] = ellipsizeText(p, long, size, weight, full+10)
-			empty = ellipsizeText(p, long, size, weight, 0)
 		})
-	}, 200, 40).Frame()
-
-	if measured == nil || results == nil {
-		t.Fatal("no painter to measure with")
+	}, 300, 40)
+	defer tt.Close()
+	tt.Frame()
+	if full == nil || roomy == nil || roomy.Truncated || roomy.Width != full.Width {
+		t.Fatal("a caption with enough room should show the full name")
 	}
-	full := measured[long]
-	if full <= 100 {
-		t.Skipf("label too narrow to exercise the limit: %.1f", full)
-	}
-
-	for _, width := range []float32{40, 80, 100, full - 1} {
-		got := results[width]
-		if w := measured[got]; w > width+0.5 {
-			t.Fatalf("width %.1f: %q measures %.1f, over the limit", width, got, w)
+	for i, layout := range shortened {
+		if !layout.Truncated || len(layout.Lines) != 1 || layout.Width > widths[i]+0.5 {
+			t.Fatalf("width %.1f: truncated=%v, lines=%d, got width %.1f", widths[i], layout.Truncated, len(layout.Lines), layout.Width)
 		}
-		if got == long {
-			t.Fatalf("width %.1f: the label was left whole", width)
-		}
-	}
-	// A label that fits keeps its whole name, without an ellipsis.
-	if got := results[-1]; got != long {
-		t.Fatalf("label that fits was changed: %q", got)
-	}
-	if empty != "" {
-		t.Fatalf("no room should give an empty label, got %q", empty)
 	}
 }
 
@@ -81,17 +52,13 @@ func TestHoverPillFitsTheGallery(t *testing.T) {
 	long := "2024_12_07_20_56_48_3028461.jpeg"
 
 	var pillW, pillX float32
-	var label string
+	var shortened bool
 	ui.NewTester(func() {
 		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
 			maxW := max(0, gallery.W-16)
-			textW := measureText(long, size, weight)
-			label = long
-			if textW+padX*2 > maxW {
-				label = ellipsizeText(p, long, size, weight, maxW-padX*2)
-				textW = measureText(label, size, weight)
-			}
-			pillW = min(textW+padX*2, maxW)
+			layout := shapeInterfaceText(p, long, size, weight, maxW-padX*2)
+			shortened = layout.Truncated
+			pillW = min(layout.Width+padX*2, maxW)
 			pillX = tile.X + (tile.W-pillW)/2
 			if pillX < gallery.X+8 {
 				pillX = gallery.X + 8
@@ -103,8 +70,8 @@ func TestHoverPillFitsTheGallery(t *testing.T) {
 	}, 900, 600).Frame()
 
 	// The name is shown whole: the pill grew past the 120-wide tile.
-	if label != long {
-		t.Fatalf("name was shortened although the gallery has room: %q", label)
+	if shortened {
+		t.Fatal("name was shortened although the gallery has room")
 	}
 	if pillW <= tile.W {
 		t.Fatalf("pill %.1f did not grow past the tile %.1f", pillW, tile.W)

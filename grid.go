@@ -499,8 +499,8 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			iconY := imgR.Y + (imgR.H-side)/2 - 8
 			p.Icon(lucide.Folder(), ui.Rect{X: imgR.X + (imgR.W-side)/2, Y: iconY, W: side, H: side}, th.Accent.Alpha(.86))
 			label := "文件夹"
-			w := measureText(label, 10.5, 500)
-			drawInterfaceText(p, imgR.X+(imgR.W-w)/2, iconY+side+4, label, 10.5, 500, th.TextMuted.Alpha(.9))
+			text := shapeInterfaceText(p, label, 10.5, 500, 0)
+			p.Text(text, imgR.X+(imgR.W-text.Width)/2, iconY+side+4, th.TextMuted.Alpha(.9))
 		} else if it.Kind == "image" || it.Kind == "video" {
 			bmp := a.thumb(it, a.settings.ThumbSize)
 			if bmp != nil {
@@ -541,8 +541,8 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			iconY := imgR.Y + (imgR.H-side)/2 - 8
 			p.Icon(lucide.FileArchive(), ui.Rect{X: imgR.X + (imgR.W-side)/2, Y: iconY, W: side, H: side}, th.Accent.Alpha(.86))
 			label := "压缩包"
-			w := measureText(label, 10.5, 500)
-			drawInterfaceText(p, imgR.X+(imgR.W-w)/2, iconY+side+4, label, 10.5, 500, th.TextMuted.Alpha(.9))
+			text := shapeInterfaceText(p, label, 10.5, 500, 0)
+			p.Text(text, imgR.X+(imgR.W-text.Width)/2, iconY+side+4, th.TextMuted.Alpha(.9))
 		} else {
 			p.Fill(imgR, th.SurfaceHover, tileRadius)
 			ext := strings.TrimPrefix(strings.ToUpper(filepath.Ext(it.Name)), ".")
@@ -552,22 +552,25 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			icon := lucide.File()
 			side := float32(30)
 			p.Icon(icon, ui.Rect{X: imgR.X + (imgR.W-side)/2, Y: imgR.Y + (imgR.H-side)/2 - 8, W: side, H: side}, th.TextMuted)
-			w := measureText(ext, 12, 600)
-			drawInterfaceText(p, imgR.X+(imgR.W-w)/2, imgR.Y+imgR.H/2+10, ext, 12, 600, th.TextMuted)
+			text := shapeInterfaceText(p, ext, 12, 600, 0)
+			p.Text(text, imgR.X+(imgR.W-text.Width)/2, imgR.Y+imgR.H/2+10, th.TextMuted)
 		}
 		captionY := imgR.Y + imgR.H + 8
-		if layout.Captions || it.Kind == "folder" || it.Kind == archiveKind {
+		hasCaption := layout.Captions || it.Kind == "folder" || it.Kind == archiveKind
+		if hasCaption && imgR.W > 14 {
 			// Folder and archive cards name themselves whatever the caption
 			// setting says: an unnamed tile that opens somewhere reads as a
 			// dead end, and two archives differ only by their names.
-			p.Clip(ui.Rect{X: imgR.X + 7, Y: captionY, W: max(0, imgR.W-14), H: 18}, 0, func() {
+			caption := ui.Rect{X: imgR.X + 7, Y: captionY, W: imgR.W - 14, H: 21}
+			p.Clip(caption, 0, func() {
 				color := th.Text.Alpha(.88)
 				if selected {
 					color = th.Accent
 				}
-				drawInterfaceText(p, imgR.X+7, captionY, it.Name, 11, 0, color)
+				text := shapeInterfaceText(p, it.Name, 11, 400, caption.W)
+				p.Text(text, caption.X, caption.Y, color)
 			})
-		} else if i == hover {
+		} else if !hasCaption && i == hover && r.W > 36 {
 			// With captions hidden the wall stays clean, but a hovered tile
 			// still needs to say which file it is before it is opened.
 			const padX, size, weight = float32(10), float32(11), 500
@@ -575,14 +578,9 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			// it, because a hovered tile is the one thing the eye is on and a
 			// half name is no name. It still stays inside the gallery, and only
 			// a name too long even for that is shortened.
-			maxW := max(0, r.W-16)
-			textW := measureText(it.Name, size, weight)
-			label := it.Name
-			if textW+padX*2 > maxW {
-				label = ellipsizeText(p, it.Name, size, weight, maxW-padX*2)
-				textW = measureText(label, size, weight)
-			}
-			pillW := min(textW+padX*2, maxW)
+			maxW := r.W - 16
+			text := shapeInterfaceText(p, it.Name, size, weight, maxW-padX*2)
+			pillW := min(text.Width+padX*2, maxW)
 			// Centred on the tile, then clamped inside the gallery so a tile at
 			// the edge does not push its name off screen.
 			x := imgR.X + (imgR.W-pillW)/2
@@ -596,7 +594,7 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			p.Fill(pill, s.RGBA(10, 10, 11, 176), 8)
 			// The label is centred on the pill's ink, not its top edge: a
 			// hand-tuned offset left it low once the font was pinned.
-			drawCenteredText(p, pill, pill.X+padX, label, size, weight, s.RGBA(255, 255, 255, 240))
+			p.Text(text, pill.X+padX, pill.Y+textCentreOffset(pill.H, text, size), s.RGBA(255, 255, 255, 240))
 		}
 
 		if imageTile {

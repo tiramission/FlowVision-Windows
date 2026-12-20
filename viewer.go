@@ -1245,8 +1245,8 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 				if a.viewer.StepTarget != "" {
 					msg = "正在打开 " + a.viewer.StepTarget + "…"
 				}
-				w := measureText(msg, 13, 400)
-				drawInterfaceText(p, r.X+(r.W-w)/2, r.Y+r.H/2, msg, 13, 0, s.RGBA(230, 230, 235, 255))
+				text := shapeInterfaceText(p, msg, 13, 400, r.W)
+				p.Text(text, r.X+(r.W-text.Width)/2, r.Y+r.H/2, s.RGBA(230, 230, 235, 255))
 			})
 		})
 		return
@@ -1282,8 +1282,8 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 					if err := a.viewer.Player.Err(); err != nil {
 						msg = err.Error()
 					}
-					w := measureText(msg, 13, 400)
-					drawInterfaceText(p, r.X+(r.W-w)/2, r.Y+r.H/2, msg, 13, 0, s.RGBA(230, 230, 235, 255))
+					text := shapeInterfaceText(p, msg, 13, 400, r.W)
+					p.Text(text, r.X+(r.W-text.Width)/2, r.Y+r.H/2, s.RGBA(230, 230, 235, 255))
 				}
 			case a.viewer.Bitmap == nil && a.viewer.Placeholder != nil:
 				bw, bh := a.viewer.Placeholder.Size()
@@ -1316,8 +1316,8 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 				if a.viewer.Err != "" {
 					msg = a.viewer.Err
 				}
-				w := measureText(msg, 13, 400)
-				drawInterfaceText(p, r.X+(r.W-w)/2, r.Y+r.H/2, msg, 13, 0, s.RGBA(230, 230, 235, 255))
+				text := shapeInterfaceText(p, msg, 13, 400, r.W)
+				p.Text(text, r.X+(r.W-text.Width)/2, r.Y+r.H/2, s.RGBA(230, 230, 235, 255))
 			default:
 				bw, bh := a.viewer.Bitmap.Size()
 				if bw <= 0 || bh <= 0 {
@@ -1678,8 +1678,8 @@ func (a *App) viewerQualityLabel() (text, tip string) {
 
 // drawViewerCenteredText writes one line in the middle of the canvas.
 func drawViewerCenteredText(p *ui.Painter, r ui.Rect, msg string, color s.Color) {
-	w := measureText(msg, 13, 400)
-	drawInterfaceText(p, r.X+(r.W-w)/2, r.Y+r.H/2, msg, 13, 0, color)
+	text := shapeInterfaceText(p, msg, 13, 400, r.W)
+	p.Text(text, r.X+(r.W-text.Width)/2, r.Y+r.H/2, color)
 }
 
 // viewerStat is one resident readout in the footer: what the picture is
