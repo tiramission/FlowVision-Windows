@@ -53,8 +53,11 @@ func SidebarSectionWithActions(label string, actions func(), fn func()) Control 
 func SidebarItemWithLeading(label string, selected bool, leading func(size float32)) Control {
 	c := ui.Current()
 	t := c.Theme()
+	// Width(Fill) with NoShrink: ButtonBase's own row is NoShrink, which inside
+	// a For group collapsed the row to zero width — the label had nowhere to
+	// draw and the row could not be clicked.
 	row := ui.ButtonBase().Style(
-		s.Width(s.Fill), s.MinWidth(0), s.Height(t.Space(7)),
+		s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Height(t.Space(7)),
 		s.Padding(0, t.Space(2)), s.Radius(t.Space(1.5)),
 		s.Align(s.Center), s.Justify(s.Start), s.Gap(t.Space(2)),
 		s.Background(s.Transparent), s.TextColor(s.Palette.Text),

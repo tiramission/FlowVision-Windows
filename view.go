@@ -358,31 +358,42 @@ func (a *App) sidebarView() {
 		a.brandHeader()
 		// The scroll tracks its place, which ScrollIntoView needs: a container
 		// that does not keep where it was would jump back on every rebuild.
+		// Width(Fill) matters: a scroll view without it sizes itself to its
+		// content, so every row inside was as wide as its own label and the
+		// rest of the row took no clicks.
 		ui.ScrollView().Key("sidebar-scroll").TrackScroll(a.sidebarScroll).
-			Style(s.Grow(1), s.Padding(8, 6, 8, 8)).Children(func() {
+			Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.Padding(8, 6, 8, 8)).Children(func() {
 			components.Sidebar().Children(func() {
 				components.SidebarSection("收藏", func() {
 					// The favorites folder collects files; the rows below it
 					// keep folders. One section, because both answer "where do
 					// I go back to".
-					ui.For(a.memoS(a.sideFavoritesRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+						ui.For(a.memoS(a.sideFavoritesRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
+					})
 					ui.Show(a.memo(func() bool {
 						return len(a.settings.StarredPaths) == 0 && len(a.liveFavorites()) == 0
 					}), func() {
 						components.Text("右键图片或视频加入收藏夹，点路径栏的星标收藏文件夹").
 							FontSize(10.5).TextColor(s.Palette.TextMuted).Padding(2, 6).SingleLine()
 					})
-					ui.For(a.memoS(a.sideStarredRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+						ui.For(a.memoS(a.sideStarredRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
+					})
 				})
 
 				ui.Show(a.memo(func() bool { return a.settings.ShowPlaces }), func() {
 					components.SidebarSection("位置", func() {
-						ui.For(a.memoS(a.sidePlaceRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
+						ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+							ui.For(a.memoS(a.sidePlaceRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
+						})
 					})
 				})
 
 				components.SidebarSection("驱动器", func() {
-					ui.For(a.memoS(a.sideDriveRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+						ui.For(a.memoS(a.sideDriveRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
+					})
 				})
 
 				components.SidebarSectionWithActions("远程", func() {
@@ -393,7 +404,9 @@ func (a *App) sidebarView() {
 						components.Text(`添加 SMB 或 WebDAV 共享，例如 smb://nas/photos`).FontSize(10.5).
 							TextColor(s.Palette.TextMuted).Padding(2, 6).SingleLine().Ellipsis("…")
 					})
-					ui.For(a.memoS(a.sideRemoteRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+						ui.For(a.memoS(a.sideRemoteRows, slices.Equal), func(r sideRow) string { return r.Key }, a.sideRow)
+					})
 				})
 
 				components.SidebarSectionWithActions("文件夹", func() {
@@ -595,42 +608,28 @@ func (a *App) sideRow(r sideRow) {
 	case "favorites":
 		row.OnClick(func() { a.goTo(favoritesPath, true) })
 		components.ContextMenu(row.Element, func(m *components.Menu) {
-			if m.Item("打开收藏夹").Chosen() {
-				a.later(func() { a.goTo(favoritesPath, true) })
-			}
-			if m.Item("清空收藏夹").Disabled(r.Count == 0).Chosen() {
-				a.later(a.clearFavorites)
-			}
+			// The action goes on the item itself. A menu's build runs when the
+			// menu opens, so a flag set as the item is chosen is never read back
+			// by the build that would act on it.
+			m.Item("打开收藏夹").OnClick(func() { a.later(func() { a.goTo(favoritesPath, true) }) })
+			m.Item("清空收藏夹").Disabled(r.Count == 0).OnClick(func() { a.later(a.clearFavorites) })
 		})
 	case "starred":
-		row.OnClick(func() { a.goTo(r.Path, true) })
+		path := r.Path
+		row.OnClick(func() { a.goTo(path, true) })
 		components.ContextMenu(row.Element, func(m *components.Menu) {
-			if m.Item("打开").Chosen() {
-				a.later(func() { a.goTo(r.Path, true) })
-			}
-			if m.Item("在资源管理器中显示").Chosen() {
-				a.later(func() { _ = (AppSvc{}).OpenFolder(r.Path) })
-			}
-			if m.Item("取消收藏").Chosen() {
-				a.later(func() { a.toggleStarredPath(r.Path) })
-			}
+			m.Item("打开").OnClick(func() { a.later(func() { a.goTo(path, true) }) })
+			m.Item("在资源管理器中显示").OnClick(func() { a.later(func() { _ = (AppSvc{}).OpenFolder(path) }) })
+			m.Item("取消收藏").OnClick(func() { a.later(func() { a.toggleStarredPath(path) }) })
 		})
 	case "remote":
 		share, root := r.Share, r.Path
 		row.OnClick(func() { a.goTo(root, true) })
 		components.ContextMenu(row.Element, func(m *components.Menu) {
-			if m.Item("打开").Chosen() {
-				a.later(func() { a.goTo(root, true) })
-			}
-			if m.Item("编辑连接…").Chosen() {
-				a.later(func() { a.editRemoteShare(share) })
-			}
-			if m.Item("断开连接").Chosen() {
-				a.later(func() { a.disconnectRemoteShare(share) })
-			}
-			if m.Item("移除").Chosen() {
-				a.later(func() { a.removeRemoteShare(share) })
-			}
+			m.Item("打开").OnClick(func() { a.later(func() { a.goTo(root, true) }) })
+			m.Item("编辑连接…").OnClick(func() { a.later(func() { a.editRemoteShare(share) }) })
+			m.Item("断开连接").OnClick(func() { a.later(func() { a.disconnectRemoteShare(share) }) })
+			m.Item("移除").OnClick(func() { a.later(func() { a.removeRemoteShare(share) }) })
 		})
 	default:
 		row.OnClick(func() { a.goTo(r.Path, true) })
@@ -817,7 +816,10 @@ func (a *App) folderTree(tab *Tab) {
 	// press to itself so a click on it toggles instead of opening the folder.
 	tree.Prefix(func(r ui.TreeRow) {
 		ui.Row().Style(s.NoShrink(true), s.Gap(5), s.Align(s.Center), s.PaddingStart(4)).Children(func() {
-			ui.Box().Style(s.Width(14*float32(r.Depth()-1)), s.NoShrink(true))
+			// Depth is 0 for a root row, so the indentation is one arrow's width
+			// per level below the root — not Depth-1, which gave the root a
+			// negative width and put every level one step out of place.
+			ui.Box().Style(s.Width(14*float32(r.Depth())), s.NoShrink(true))
 			if r.HasChildren() {
 				// The arrow owns its press: it toggles the row and stops
 				// there, so a click on it does not also open the folder.
@@ -876,7 +878,10 @@ func (a *App) folderTree(tab *Tab) {
 func (a *App) folderTreeRoots(p, rootName string) []folderNode {
 	entries, ok, _ := a.folderRowEntries(p, rootName)
 	if !ok {
-		return []folderNode{a.folderNodeFor(TreeEntry{Path: p, Name: rootName}, true)}
+		// No parent to list from (a drive root): the folder is the whole tree.
+		// It keeps its arrow until its scan says it holds nothing.
+		rootHasKids := !a.treeLoaded[p] || len(a.treeKids[p]) > 0
+		return []folderNode{a.folderNodeFor(TreeEntry{Path: p, Name: rootName, HasChildren: rootHasKids}, true)}
 	}
 	// Inside an archive the current row is its tree row: Parent lands on the
 	// folder on disk, the archive sits there as a leaf, and the virtual path
@@ -893,7 +898,11 @@ func (a *App) folderTreeRoots(p, rootName string) []folderNode {
 	for _, e := range entries {
 		switch {
 		case !currentIsArchive && strings.EqualFold(cleanDisplayPath(e.entry.Path), p):
-			out = append(out, a.folderNodeFor(TreeEntry{Path: p, Name: rootName}, true))
+			// The current folder is the section's root. Its arrow shows while
+			// its own scan is still landing, and goes away once the scan says it
+			// holds no folder: an empty section must not claim expandability.
+			rootHasKids := !a.treeLoaded[p] || len(a.treeKids[p]) > 0
+			out = append(out, a.folderNodeFor(TreeEntry{Path: p, Name: rootName, HasChildren: rootHasKids}, true))
 		case currentIsArchive && e.entry.Archive && currentContainer != "" &&
 			strings.EqualFold(strings.ToLower(filepath.Clean(e.entry.Path)), currentContainer):
 			// The archive being browsed is this row; the breadcrumb carries the

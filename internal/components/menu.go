@@ -5,25 +5,26 @@ import (
 )
 
 // Menu is a menu being filled: a thin alias over MyGo's own menu, so callers
-// keep the Item(...).Chosen() shape they had.
+// keep the Item(...) shape they had.
+//
+// A menu's build runs when the menu opens, so an item's action belongs on the
+// item itself (OnClick): a flag set as the item is chosen would never be read
+// by the build that would act on it.
 type Menu struct {
 	ui *ui.Menu
 }
 
 // MenuItem is one row of a Menu.
 type MenuItem struct {
-	it      *ui.MenuItem
-	chosen  *bool
-	onClick func()
+	it *ui.MenuItem
 }
 
-// Chosen reports whether the item was clicked, once.
-func (m *MenuItem) Chosen() bool {
-	v := m.chosen != nil && *m.chosen
-	if m.chosen != nil {
-		*m.chosen = false
+// OnClick runs fn when the item is chosen, after the menu closed.
+func (m *MenuItem) OnClick(fn func()) *MenuItem {
+	if m.it != nil && fn != nil {
+		m.it.OnClick(fn)
 	}
-	return v
+	return m
 }
 
 // Disabled grays the item out.
@@ -34,17 +35,28 @@ func (m *MenuItem) Disabled(v bool) *MenuItem {
 	return m
 }
 
+// Checked marks the item with a check mark.
+func (m *MenuItem) Checked(v bool) *MenuItem {
+	if m.it != nil {
+		m.it.Checked(v)
+	}
+	return m
+}
+
+// Danger draws the item in the danger color, for what cannot be undone.
+func (m *MenuItem) Danger() *MenuItem {
+	if m.it != nil {
+		m.it.Danger()
+	}
+	return m
+}
+
 // Item adds a labeled item.
 func (m *Menu) Item(label string) *MenuItem {
-	mi := &MenuItem{chosen: new(bool)}
-	mi.it = m.ui.Item(label)
-	mi.it.OnClick(func() {
-		*mi.chosen = true
-		if mi.onClick != nil {
-			mi.onClick()
-		}
-	})
-	return mi
+	if m.ui == nil {
+		return &MenuItem{}
+	}
+	return &MenuItem{it: m.ui.Item(label)}
 }
 
 // Separator draws a hairline between groups.
