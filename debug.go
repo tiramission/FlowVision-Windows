@@ -11,9 +11,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strconv"
@@ -672,6 +674,30 @@ func debugCommand(name, arg string) {
 		app.openSettings()
 		app.settingsUI.Query = arg
 		app.refresh()
+	case "treedump":
+		// Diagnostics for the sidebar tree: what folderTreeRoots builds
+		// right now. Read back through /state's notice field.
+		if t := app.tab(); t != nil {
+			p := cleanDisplayPath(t.Path)
+			roots := app.folderTreeRoots(p, t.Name)
+			var b strings.Builder
+			parent := filepath.Dir(p)
+			fmt.Fprintf(&b, "path=%q parent=%q loaded(parent)=%v kids(parent)=%d loaded(self)=%v kids(self)=%d\n",
+				p, parent, app.treeLoaded[parent], len(app.treeKids[parent]),
+				app.treeLoaded[p], len(app.treeKids[p]))
+			var walk func(n folderNode, depth int)
+			walk = func(n folderNode, depth int) {
+				fmt.Fprintf(&b, "d%d root=%v kids=%d %s\n", depth, n.Root, len(n.Kids), n.Path)
+				for _, k := range n.Kids {
+					walk(k, depth+1)
+				}
+			}
+			for _, r := range roots {
+				walk(r, 0)
+			}
+			app.notice = b.String()
+			app.refresh()
+		}
 	case "sidebinding":
 		if arg == "" {
 			arg = "prevClick"

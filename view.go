@@ -814,32 +814,6 @@ func (a *App) folderTree(tab *Tab) {
 	})
 	// The row's own start: the indentation and the arrow, which takes its
 	// press to itself so a click on it toggles instead of opening the folder.
-	tree.Prefix(func(r ui.TreeRow) {
-		ui.Row().Style(s.NoShrink(true), s.Gap(5), s.Align(s.Center), s.PaddingStart(4)).Children(func() {
-			// Depth is 0 for a root row, so the indentation is one arrow's width
-			// per level below the root — not Depth-1, which gave the root a
-			// negative width and put every level one step out of place.
-			ui.Box().Style(s.Width(14*float32(r.Depth())), s.NoShrink(true))
-			if r.HasChildren() {
-				// The arrow owns its press: it toggles the row and stops
-				// there, so a click on it does not also open the folder.
-				arrow := func(open bool) {
-					ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).
-						OnClick(r.Toggle).
-						Draw(func(p *ui.Painter, rr ui.Rect) {
-							drawFolderTreeArrow(p, rr, open, s.Palette.TextMuted.Alpha(.85))
-						})
-				}
-				ui.Show(func() bool { return r.Expanded() }, func() {
-					arrow(true)
-				}, func() {
-					arrow(false)
-				})
-				return
-			}
-			ui.Box().Style(s.Width(14), s.NoShrink(true))
-		})
-	})
 	// The row being browsed is the tree's selection, so assistive technology
 	// reads it as the chosen item rather than only as a tinted row.
 	sel := ui.NewSignal("")
@@ -909,6 +883,14 @@ func (a *App) folderTreeRoots(p, rootName string) []folderNode {
 			// path inside it, the tree shows the container.
 			out = append(out, a.folderNodeFor(e.entry, true))
 		default:
+			// The current folder can arrive here too: folderRowEntries lists it
+			// among its siblings, and its own path is what the row is. It is the
+			// section's root either way, so it gets its children and its arrow.
+			if !currentIsArchive && strings.EqualFold(cleanDisplayPath(e.entry.Path), p) {
+				rootHasKids := !a.treeLoaded[p] || len(a.treeKids[p]) > 0
+				out = append(out, a.folderNodeFor(TreeEntry{Path: p, Name: rootName, HasChildren: rootHasKids}, true))
+				continue
+			}
 			// A sibling opens no group: its own children would turn the section
 			// into a directory listing. It keeps the arrow its scan reports,
 			// which is what assistive technology reads as expandable.
@@ -992,14 +974,41 @@ func (a *App) setFolderNodeOpen(path string, open bool) {
 func (a *App) folderTreeRow(n folderNode, r ui.TreeRow) {
 	p := cleanDisplayPath(n.Path)
 	sel := a.memo(func() bool { return a.folderNodeSelected(n) })
+	// The indentation and the disclosure arrow live in the row itself, before
+	// the icon. TreeBase's Prefix puts its element beside the row's content
+	// instead of before it, so a row that fills its width kept starting at the
+	// same x at every depth and the hierarchy was invisible.
+	indent := 14 * float32(r.Depth())
 	row := ui.Row().Key(n.Path).Style(
 		s.Grow(1), s.MinWidth(0), s.Height(26), s.Gap(5), s.Align(s.Center),
-		s.Radius(6), s.PaddingEnd(8),
+		s.Radius(6), s.PaddingStart(4+indent), s.PaddingEnd(8),
 		s.TextColor(s.Palette.Text),
 		s.Hover(s.Background(s.Palette.Text.Alpha(.035))),
 	).Label(n.Name).FocusRing(true)
 	row.Style(s.When(sel, s.Background(s.Palette.Accent.Alpha(.08))))
 	row.Children(func() {
+		if r.HasChildren() {
+			// The arrow toggles the row and takes the press itself.
+			arrow := func(open bool) {
+				ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true)).
+					OnClick(func() {
+						a.setFolderNodeOpen(n.Path, !a.folderNodeOpen(n))
+						r.Toggle()
+						a.refresh()
+					}).
+					Draw(func(p *ui.Painter, rr ui.Rect) {
+						drawFolderTreeArrow(p, rr, open, s.Palette.TextMuted.Alpha(.85))
+					})
+			}
+			ui.Show(func() bool { return r.Expanded() }, func() {
+				arrow(true)
+			}, func() {
+				arrow(false)
+			})
+		} else {
+			// Keep the icon aligned with the rows that have an arrow.
+			ui.Box().Style(s.Width(14), s.Height(14), s.NoShrink(true))
+		}
 		color := func() s.Color {
 			if sel.Get() {
 				return s.Palette.Accent.Alpha(.85)
