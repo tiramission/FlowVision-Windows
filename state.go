@@ -133,7 +133,6 @@ type App struct {
 	cacheInfo             CacheInfo
 	focusSearch           bool
 	searchOpen            bool
-	searchHandle          ui.Element
 	scrollActiveTab       bool
 	// centeredFolderTree is the folder the sidebar's 文件夹 section last
 	// centred. The section compares it with the current folder and centres when

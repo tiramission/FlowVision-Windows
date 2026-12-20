@@ -339,11 +339,7 @@ func (a *App) viewShortcuts() {
 	ui.Shortcut(0, ui.KeyF5, func() { a.loadTab(a.tab(), false) })
 	ui.Shortcut(0, ui.KeyF1, a.openHelp)
 	ui.Shortcut(0, ui.KeyF11, func() { a.toggleWindowFullscreen() })
-	ui.Shortcut(ui.Ctrl, ui.KeyF, func() {
-		a.searchOpen = true
-		a.focusSearch = true
-		a.refresh()
-	})
+	ui.Shortcut(ui.Ctrl, ui.KeyF, a.openToolbarSearch)
 }
 
 func (a *App) sidebarView() {
@@ -1290,9 +1286,12 @@ func filterIndexOf(filter string) int {
 }
 
 func (a *App) toolbarFor(c *ui.Context, tab *Tab) {
-	compact := a.memo(func() bool { return c.Size().Get().Width < 1120 })
+	compact := a.memo(func() bool {
+		width := c.Size().Get().Width
+		return width-a.sidebarLayoutWidth(width) < 760
+	})
 	searchVisible := a.memo(func() bool {
-		return !compact.Get() || a.searchOpen || tab.Query != "" || a.focusSearch
+		return a.searchOpen || tab.Query != "" || a.focusSearch
 	})
 	// A text edit reaches the field through the input's signal; folding it
 	// into the filtered list is done when the query moves.
@@ -1304,171 +1303,171 @@ func (a *App) toolbarFor(c *ui.Context, tab *Tab) {
 		}
 	})
 
-	divider := func() {
-		ui.Box().Style(s.Width(1), s.Height(20), s.Background(s.Palette.Border.Alpha(.55)), s.Margin(2, 6))
-	}
-
-	ui.Row().Style(s.Height(toolbarHeight), s.Width(s.Fill), s.Padding(0, 14), s.Gap(4), s.Align(s.Center),
+	ui.Row().Style(s.Height(toolbarHeight), s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 14), s.Gap(10), s.Align(s.Center),
 		s.Background(s.Palette.Background), s.BorderColor(s.Palette.Border.Alpha(.5)), s.BorderWidth(0, 0, 1, 0)).Children(func() {
-		back := components.IconButton(lucide.ArrowLeft(), "返回", components.IconButtonPlain)
-		back.Disabled(a.memo(func() bool { return len(tab.History) == 0 }))
-		back.OnClick(func() { a.goBack() })
-		components.IconButton(lucide.ArrowUp(), "上一级", components.IconButtonPlain).
-			OnClick(a.up)
-		divider()
+		ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Children(func() {
+			components.IconButton(lucide.ArrowLeft(), "返回", components.IconButtonPlain).
+				Disabled(a.memo(func() bool { return len(tab.History) == 0 })).
+				OnClick(a.goBack)
+			components.IconButton(lucide.ArrowUp(), "上一级", components.IconButtonPlain).
+				OnClick(a.up)
+		})
 
-		// The lead of the command row: the breadcrumb trail, a spacer while a
-		// compact window shows search, or the folder name when there is no
-		// trail to show.
-		type lead int
-		const (
-			leadCrumbs lead = iota
-			leadSpacer
-			leadName
-		)
-		leadKind := a.memo(func() lead {
-			crumbs, _ := breadcrumbItems(tab.Path, tab.Name)
-			if len(crumbs) > 0 && !compact.Get() {
-				return leadCrumbs
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(32), s.Align(s.Center), s.Gap(4),
+			s.Padding(0, 4), s.Radius(7), s.Background(s.Palette.Surface),
+			s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip)).Children(func() {
+			ui.Show(searchVisible, func() {
+				a.toolbarSearch(tab)
+			}, func() {
+				a.toolbarCrumbs(tab, compact)
+				a.toolbarStar(tab)
+			})
+		})
+
+		ui.Row().Style(s.NoShrink(true), s.Gap(6), s.Align(s.Center)).Children(func() {
+			components.IconButton(lucide.Search(), "搜索 (Ctrl+F)", components.IconButtonPlain).
+				Style(s.Background(func() s.Color {
+					if searchVisible.Get() {
+						return s.Palette.Selection
+					}
+					return s.Transparent
+				})).
+				OnClick(a.openToolbarSearch)
+			a.toolbarFilter(tab)
+			a.toolbarSort(tab, compact)
+			ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Children(func() {
+				components.IconButton(lucide.RefreshCw(), "刷新 (F5)", components.IconButtonPlain).
+					OnClick(func() { a.later(func() { a.loadTab(tab, false) }) })
+				a.buildViewMenuButton()
+				ui.Show(a.memo(func() bool { return !a.sidebar }), func() {
+					components.IconButton(lucide.Settings(), "设置", components.IconButtonPlain).
+						OnClick(a.openSettings)
+				})
+			})
+		})
+	})
+}
+
+// toolbarCrumbs keeps the current folder visible. The immediate parent has a
+// direct link when there's room, and the remaining ancestors fit in a menu.
+func (a *App) toolbarCrumbs(tab *Tab, compact *ui.Memo[bool]) {
+	path := a.memo(func() string { return tab.Path })
+	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(4)).
+		Role(ui.RoleNavigation).Label("当前位置").Tooltip(path).Children(func() {
+		ui.DynamicOn(a.memo(func() string { return path.Get() + "\x00" + tab.Name }).Get, func(string) {
+			crumbs, paths := breadcrumbItems(tab.Path, tab.Name)
+			if len(crumbs) < 2 {
+				components.Icon(lucide.FolderOpen()).Style(s.Width(16), s.Height(16), s.NoShrink(true),
+					s.Margin(0, 4), s.TextColor(s.Palette.TextMuted))
+			} else {
+				parent := len(crumbs) - 2
+				ui.Show(a.memo(func() bool { return compact.Get() || parent > 0 }), func() {
+					components.IconButton(lucide.Ellipsis(), "上级路径", components.IconButtonCompact).
+						Menu(func(m *ui.Menu) {
+							end := parent
+							if compact.Peek() {
+								end++
+							}
+							for i := range end {
+								target := paths[i]
+								m.Item(crumbs[i]).OnClick(func() { a.later(func() { a.goTo(target, true) }) })
+							}
+						})
+				})
+				ui.Show(a.memo(func() bool { return !compact.Get() }), func() {
+					ui.ButtonBase().Role(ui.RoleLink).Label(crumbs[parent]).Tooltip(paths[parent]).
+						Style(s.Height(24), s.MinWidth(0), s.MaxWidth(108), s.Padding(0, 5), s.Radius(4),
+							s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
+						OnClick(func() { a.later(func() { a.goTo(paths[parent], true) }) }).
+						Children(func() {
+							components.Text(crumbs[parent]).FontSize(12).TextColor(s.Palette.TextMuted).
+								SingleLine().MinWidth(0).Ellipsis("…")
+						})
+					components.Icon(lucide.ChevronRight()).Style(s.Width(12), s.Height(12), s.NoShrink(true),
+						s.TextColor(s.Palette.TextMuted))
+				})
 			}
-			if compact.Get() && searchVisible.Get() {
-				return leadSpacer
+			name := tab.Name
+			if len(crumbs) != 0 {
+				name = crumbs[len(crumbs)-1]
 			}
-			return leadName
-		})
-		ui.Show(a.memo(func() bool { return leadKind.Get() == leadCrumbs }), func() {
-			a.toolbarCrumbs(tab)
-		})
-		ui.Show(a.memo(func() bool { return leadKind.Get() == leadSpacer }), func() {
-			ui.Spacer()
-		})
-		ui.Show(a.memo(func() bool { return leadKind.Get() == leadName }), func() {
-			components.Text(a.memo(func() string { return tab.Name })).FontSize(13).FontWeight(600).
+			components.Text(name).FontSize(13).FontWeight(600).Grow(1).MinWidth(0).
 				SingleLine().Ellipsis("…")
 		})
-
-		// Star the folder being viewed. This keeps a place, unlike the
-		// favorites folder, which collects images and videos.
-		ui.Show(a.memo(func() bool {
-			p := tab.Path
-			return p != "" && !isFavoritesPath(p) && !isRemotePath(p) && !isArchivePath(p)
-		}), func() {
-			ui.Show(a.memo(func() bool { return a.isStarredPath(tab.Path) }), func() {
-				button := components.IconButton(lucide.Star(), "取消收藏此路径", components.IconButtonPlain)
-				button.Style(s.TextColor(s.Palette.Accent))
-				button.OnClick(func() {
-					p := tab.Path
-					a.later(func() { a.toggleStarredPath(p) })
-				})
-			}, func() {
-				button := components.IconButton(lucide.Star(), "收藏此路径", components.IconButtonPlain)
-				button.OnClick(func() {
-					p := tab.Path
-					a.later(func() { a.toggleStarredPath(p) })
-				})
-			})
-		})
-
-		a.toolbarSearch(tab, compact, searchVisible)
-		a.toolbarFilter(tab)
-		a.toolbarSort(tab, compact)
-		divider()
-		// Refresh sits outside the overflow menu: it is the one action used
-		// repeatedly while browsing, and hiding it behind a menu made a folder
-		// refresh a two-step operation.
-		components.IconButton(lucide.RefreshCw(), "刷新 (F5)", components.IconButtonPlain).
-			OnClick(func() {
-				a.later(func() { a.loadTab(tab, false) })
-			})
-		a.buildViewMenuButton()
-		ui.Show(a.memo(func() bool { return !a.sidebar }), func() {
-			components.IconButton(lucide.Settings(), "设置", components.IconButtonPlain).
-				OnClick(a.openSettings)
-		})
 	})
 }
 
-// toolbarCrumbs is the path trail, made anew as the folder changes.
-func (a *App) toolbarCrumbs(tab *Tab) {
-	ui.DynamicOn(a.memo(func() string { return tab.Path + "\x00" + tab.Name }).Get, func(string) {
-		crumbs, paths := breadcrumbItems(tab.Path, tab.Name)
-		if len(crumbs) == 0 {
-			return
-		}
-		ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.Clip)).Children(func() {
-			ui.Breadcrumbs(crumbs, func(i int) {
-				if i >= 0 && i < len(paths) {
-					path := paths[i]
-					a.later(func() { a.goTo(path, true) })
-				}
-			}).Style(s.Width(s.Fill), s.MinWidth(0)).Label("当前位置：" + tab.Path)
-		})
-	})
-}
-
-// toolbarSearch is the search field, the button that shows it in a compact
-// window, and the buttons beside it.
-func (a *App) toolbarSearch(tab *Tab, compact, searchVisible *ui.Memo[bool]) {
-	ui.Show(a.memo(func() bool { return !searchVisible.Get() }), func() {
-		components.IconButton(lucide.Search(), "搜索 (Ctrl+F)", components.IconButtonPlain).
-			OnClick(func() {
-				a.searchOpen = true
-				a.focusSearch = true
-				a.refresh()
-			})
-	})
-	ui.Show(searchVisible, func() {
-		ui.Box().Key(fmt.Sprintf("search-%d", tab.ID)).Style(
-			s.Width(a.memo(func() float32 {
-				if compact.Get() {
-					return 150
-				}
-				return 230
-			})), s.MinWidth(120)).Children(func() {
-			placeholder := a.memo(func() string {
-				if isArchivePath(tab.Path) {
-					return "搜索此压缩包"
-				}
-				if isRemotePath(tab.Path) {
-					return "搜索此远程位置"
-				}
-				if tab.recursive(a.settings.Recursive) {
-					return "搜索（含子文件夹）"
-				}
-				return "搜索此文件夹"
-			})
-			box := components.TextBox(&tab.Query, components.TextBoxOptions{LeadingIcon: lucide.Search()})
-			box.Label("搜索").Style(s.Width(s.Fill)).Ref(&a.searchHandle)
-			components.SetPlaceholder(box, placeholder)
-		})
-		// A focus request (Ctrl+F, or the compact search button) is served
-		// once the field exists.
-		ui.Effect(func() {
-			if a.memo(func() bool { return a.focusSearch }).Get() {
-				a.focusSearch = false
-				a.searchHandle.Focus()
+func (a *App) toolbarStar(tab *Tab) {
+	ui.Show(a.memo(func() bool {
+		p := tab.Path
+		return p != "" && !isFavoritesPath(p) && !isRemotePath(p) && !isArchivePath(p)
+	}), func() {
+		starred := a.memo(func() bool { return a.isStarredPath(tab.Path) })
+		label := a.memo(func() string {
+			if starred.Get() {
+				return "取消收藏此路径"
 			}
+			return "收藏此路径"
 		})
-		ui.Show(a.memo(func() bool { return tab.Query != "" }), func() {
-			components.IconButton(lucide.X(), "清除搜索", components.IconButtonCompact).
-				OnClick(func() {
-					tab.Query = ""
-					tab.refilter()
-					if compact.Get() {
-						a.searchOpen = false
-					}
-					a.refresh()
-				})
-		}, func() {
-			ui.Show(compact, func() {
-				components.IconButton(lucide.X(), "收起搜索", components.IconButtonCompact).
-					OnClick(func() {
-						a.searchOpen = false
-						a.refresh()
-					})
+		components.IconButton(lucide.Star(), "收藏此路径", components.IconButtonCompact).
+			Label(label).Tooltip(label).Style(s.NoShrink(true), s.TextColor(func() s.Color {
+			if starred.Get() {
+				return s.Palette.Accent
+			}
+			return s.Palette.TextMuted
+		})).
+			OnClick(func() {
+				path := tab.Path
+				a.later(func() { a.toggleStarredPath(path) })
 			})
-		})
 	})
+}
+
+func (a *App) openToolbarSearch() {
+	a.searchOpen = true
+	a.focusSearch = true
+	a.refresh()
+}
+
+func (a *App) toolbarSearch(tab *Tab) {
+	placeholder := a.memo(func() string {
+		switch {
+		case isArchivePath(tab.Path):
+			return "搜索此压缩包"
+		case isRemotePath(tab.Path):
+			return "搜索此远程位置"
+		case tab.recursive(a.settings.Recursive):
+			return "搜索（含子文件夹）"
+		default:
+			return "搜索此文件夹"
+		}
+	})
+	box := components.TextBox(&tab.Query, components.TextBoxOptions{})
+	box.Label("搜索").Style(s.Width(0), s.Grow(1), s.MinWidth(0), s.BorderWidth(0),
+		s.Background(s.Transparent), s.Padding(0, 6))
+	components.SetPlaceholder(box, placeholder)
+	ui.Watch(a.memo(func() bool { return a.focusSearch }).Get, func(focus, _ bool) {
+		if focus {
+			a.focusSearch = false
+			a.searchOpen = true
+			box.Focus()
+			a.refresh()
+		}
+	})
+	label := a.memo(func() string {
+		if tab.Query != "" {
+			return "清除搜索"
+		}
+		return "收起搜索"
+	})
+	components.IconButton(lucide.X(), "收起搜索", components.IconButtonCompact).
+		Label(label).Tooltip(label).Style(s.NoShrink(true)).
+		OnClick(func() {
+			tab.Query = ""
+			tab.refilter()
+			a.searchOpen = false
+			a.refresh()
+		})
 }
 
 // toolbarFilter is the segmented media filter: 全部 is everything the folder

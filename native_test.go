@@ -165,9 +165,10 @@ func TestNativeViewBuilds(t *testing.T) {
 func TestNativeSearchFiltersGrid(t *testing.T) {
 	a := newViewTestApp()
 	tt := ui.NewTester(a.view, 1280, 800)
-	if err := tt.Click("搜索"); err != nil {
+	if err := tt.Click("搜索 (Ctrl+F)"); err != nil {
 		t.Fatal(err)
 	}
+	tt.Frame()
 	tt.Type("b")
 	tt.Frame()
 	if len(a.tab().Items) != 1 || a.tab().Items[0].Name != "b.txt" {
