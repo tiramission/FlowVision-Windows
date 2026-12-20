@@ -913,32 +913,38 @@ func (a *App) folderTreeRoots(p, rootName string) []folderNode {
 	return out
 }
 
-// folderNodeFor builds a node with the scanned children it has so far. A folder
-// whose scan has not run yet has none, and the tree draws no arrow for it until
-// it does.
+// folderNodeFor builds one row of the tree with the children it shows right
+// now.
+//
+// Children are built only for a row that is open. A closed row keeps an empty,
+// non-nil slice: MyGo draws a disclosure arrow for a node whose slice is not
+// nil, which is what assistive technology reads as expandable, and that is all
+// a closed row needs. Building every scanned level regardless of whether it was
+// open made each frame walk the whole scanned tree — on a deep folder such as
+// C:\ that is unbounded work per frame, and the window stopped responding.
 func (a *App) folderNodeFor(e TreeEntry, root bool) folderNode {
 	p := cleanDisplayPath(e.Path)
 	n := folderNode{Path: e.Path, Name: e.Name, Archive: e.Archive, Root: root}
 	if root {
 		a.ensureTree(p)
 	}
-	if !a.treeLoaded[p] {
-		// Not read yet. A folder known to hold something keeps its arrow: the
-		// tree draws one for a node with children, even while they are still
-		// being listed, and the scan fills them in on a later frame.
+	kids := a.treeKids[p]
+	if !a.treeLoaded[p] || len(kids) == 0 {
+		// Not read yet, or it holds nothing. A row known to have children keeps
+		// its arrow, and the scan fills the children in on a later frame.
 		if e.HasChildren {
 			n.Kids = []folderNode{}
+		}
+		if !a.treeLoaded[p] {
 			a.ensureTree(p)
 		}
 		return n
 	}
-	kids := a.treeKids[p]
-	if len(kids) == 0 {
-		// A folder whose scan found nothing keeps its arrow: MyGo draws one for
-		// a node with children, none of them being different from not read.
-		if e.HasChildren {
-			n.Kids = []folderNode{}
-		}
+	// A row that is closed shows no children, and no deeper level is built:
+	// that is what keeps a frame's work bounded. The slice stays empty rather
+	// than nil, so the row keeps its arrow and stays expandable.
+	if !a.folderNodeOpen(n) {
+		n.Kids = []folderNode{}
 		return n
 	}
 	n.Kids = make([]folderNode, 0, len(kids))
@@ -1024,6 +1030,12 @@ func (a *App) folderTreeRow(n folderNode, r ui.TreeRow) {
 			return
 		}
 		if r.HasChildren() && ev.X < 14*float32(r.Depth())+18 {
+			// The row's children are built from the app's open flag, so the
+			// flag is what the toggle has to move: letting the tree's own set
+			// drive it would need the children to already be there, and a
+			// closed row carries none.
+			open := a.folderNodeOpen(n)
+			a.setFolderNodeOpen(n.Path, !open)
 			r.Toggle()
 			a.refresh()
 			return
