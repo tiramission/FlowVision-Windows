@@ -423,7 +423,7 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 										components.SwitchOptions{HideLabel: true, Compact: true})
 									components.Text("超过").FontSize(11).TextColor(s.Palette.TextMuted)
 									components.NumberInput(&a.draftPrefetchMax, 0, 10000, 50).
-										Label("超过多少张不再补载").Width(104).
+										Label("超过多少张不再补载").Width(150).
 										Disabled(!a.draft.ThumbPrefetch)
 									components.Text("张不补载").FontSize(11).TextColor(s.Palette.TextMuted)
 									ui.Spacer()
