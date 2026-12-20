@@ -48,9 +48,15 @@ func (a *App) ensureTree(path string) {
 	a.treeLoading[p] = true
 	gen := a.treeGen
 	hidden := a.settings.ShowHidden
+	// The tree reads these maps during reactive layout as well as view
+	// construction. Publish scans on the frame thread in a Tester too.
+	post := a.queueModel
+	if a.win != nil {
+		post = a.win.Update
+	}
 	go func() {
 		kids := (FS{}).Tree(p, hidden)
-		a.update(func() {
+		post(func() {
 			delete(a.treeLoading, p)
 			if a.treeGen != gen {
 				return

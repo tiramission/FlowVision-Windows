@@ -140,13 +140,17 @@ func (a *App) update(fn func()) {
 			a.refresh()
 			return
 		}
-		a.modelMu.Lock()
-		a.modelQueue = append(a.modelQueue, fn)
-		a.modelMu.Unlock()
-		a.refresh()
+		a.queueModel(fn)
 		return
 	}
 	a.win.Update(fn)
+}
+
+func (a *App) queueModel(fn func()) {
+	a.modelMu.Lock()
+	a.modelQueue = append(a.modelQueue, fn)
+	a.modelMu.Unlock()
+	a.refresh()
 }
 
 // drainModel runs what workers handed over, on the thread making the frame.
