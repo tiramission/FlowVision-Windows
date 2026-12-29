@@ -438,6 +438,7 @@ func (a *App) startVideoTicker(gen int) {
 	go func() {
 		ticker := time.NewTicker(250 * time.Millisecond)
 		defer ticker.Stop()
+		lastPlaying, lastReady := false, false
 		for range ticker.C {
 			alive := true
 			a.update(func() {
@@ -445,7 +446,25 @@ func (a *App) startVideoTicker(gen int) {
 					alive = false
 					return
 				}
-				if a.viewer.Player.Playing() {
+				p := a.viewer.Player
+				playing, ready := p.Playing(), p.Ready()
+				now := time.Now()
+				if !a.viewer.DraggingSeek && now.After(a.viewer.SeekUntil) {
+					dur := p.Duration().Seconds()
+					seconds := p.Position().Seconds()
+					if seconds < 0 {
+						seconds = 0
+					}
+					if dur > 0 && seconds > dur {
+						seconds = dur
+					}
+					a.viewer.SeekSeconds = seconds
+				}
+				// Refresh while playing, until metadata is ready, and once more
+				// when playback stops or readiness changes, so the transport row
+				// does not stay stuck on 00:00 / pause after the clip ends.
+				if playing || (!ready && p.Err() == nil) || playing != lastPlaying || ready != lastReady {
+					lastPlaying, lastReady = playing, ready
 					a.refresh()
 				}
 			})

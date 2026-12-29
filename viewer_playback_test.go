@@ -114,6 +114,101 @@ func TestViewerVideoAttachesPlayerArrivingAfterBuild(t *testing.T) {
 	}
 }
 
+// TestViewerVideoControlsDrivePlayer guards the transport row that appears
+// when the video player arrives after the viewer was built: it must mount,
+// react to play/pause and mute, and seek through its controls.
+func TestViewerVideoControlsDrivePlayer(t *testing.T) {
+	a := newViewTestApp()
+	player, data := testGIFPlayer(t)
+	defer player.Close()
+	item := &Item{ID: "v", Name: "clip.gif", Kind: "video", Size: int64(len(data)), W: 2, H: 2}
+	tab := a.tab()
+	tab.All = []*Item{item}
+	tab.Items = tab.All
+	a.settings.PlayVideo = true
+	a.viewer = Viewer{
+		Open:          true,
+		Item:          item,
+		Index:         0,
+		Immersive:     true,
+		ChromeVisible: true,
+		CursorVisible: true,
+		CursorUntil:   time.Now().Add(viewerCursorIdle),
+	}
+	defer a.closeViewer()
+	tt := ui.NewTester(a.view, 900, 700)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.Find("暂停 (Space)"); ok {
+		t.Fatal("video controls appeared before the player arrived")
+	}
+	// The background open finishes after the viewer was built.
+	a.viewer.Player = player
+	player.Play()
+	refreshFrame(a, tt)
+	for _, label := range []string{"暂停 (Space)", "后退 10 秒 (J)", "前进 10 秒 (L)", "播放进度", "1×", "静音 (M)", "循环播放"} {
+		if _, ok := tt.Find(label); !ok {
+			t.Fatalf("video control %q is missing from the footer", label)
+		}
+	}
+	if err := tt.Click("暂停 (Space)"); err != nil {
+		t.Fatalf("pause button: %v", err)
+	}
+	refreshFrame(a, tt)
+	if player.Playing() {
+		t.Fatal("pause button did not pause the video")
+	}
+	if _, ok := tt.Find("播放 (Space)"); !ok {
+		t.Fatal("play button did not replace the pause button after pausing")
+	}
+	seek, ok := tt.Find("播放进度")
+	if !ok || seek.W <= 0 {
+		t.Fatalf("progress slider bounds = %+v, ok=%v", seek, ok)
+	}
+	tt.Drag(
+		ui.Point{X: seek.X + seek.W*0.2, Y: seek.Y + seek.H/2},
+		ui.Point{X: seek.X + seek.W*0.8, Y: seek.Y + seek.H/2},
+	)
+	refreshFrame(a, tt)
+	if pos := player.Position(); pos < 100*time.Millisecond {
+		t.Fatalf("dragging the progress slider left video at %v, want >= 100ms", pos)
+	}
+	if err := tt.Click("播放 (Space)"); err != nil {
+		t.Fatalf("play button: %v", err)
+	}
+	refreshFrame(a, tt)
+	if !player.Playing() {
+		t.Fatal("play button did not resume the video")
+	}
+	if err := tt.Click("静音 (M)"); err != nil {
+		t.Fatalf("mute button: %v", err)
+	}
+	refreshFrame(a, tt)
+	if !player.Muted() {
+		t.Fatal("mute button did not mute the video")
+	}
+	if _, ok := tt.Find("取消静音 (M)"); !ok {
+		t.Fatal("mute button did not switch to its unmute state")
+	}
+	if err := tt.Click("1×"); err != nil {
+		t.Fatalf("speed button: %v", err)
+	}
+	refreshFrame(a, tt)
+	if player.Rate() == 1 {
+		t.Fatal("speed button did not cycle the playback rate")
+	}
+	if _, ok := tt.Find("1.25×"); !ok {
+		t.Fatal("speed button did not show the new rate")
+	}
+	if err := tt.Click("前进 10 秒 (L)"); err != nil {
+		t.Fatalf("seek forward button: %v", err)
+	}
+	refreshFrame(a, tt)
+	if player.Position() <= 0 {
+		t.Fatal("seek forward button did not move the video position")
+	}
+}
+
 // TestViewerCrossFolderLoadingSurvivesNilItem guards the windowed layout while
 // a cross-folder step has no item yet, and checks that a failed step reports
 // its error instead of staying on a generic loading message.

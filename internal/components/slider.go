@@ -9,6 +9,10 @@ import (
 // SliderOptions configures a slider's steps.
 type SliderOptions struct {
 	Step float64
+	// OnChange runs after the widget's value has been committed to the bound
+	// field, for callers that act on the new value directly instead of polling
+	// Changed() during a later rebuild.
+	OnChange func(float64)
 }
 
 // SliderControl keeps the element and reports the press state.
@@ -73,6 +77,9 @@ func Slider(value *float64, lo, hi float64, options ...SliderOptions) *SliderCon
 	sl.OnChange(func() {
 		CommitFloat(value, sig)
 		ctrl.changed = true
+		if len(options) > 0 && options[0].OnChange != nil {
+			options[0].OnChange(sig.Peek())
+		}
 	})
 	ctrl.Element = sl
 	return ctrl

@@ -641,6 +641,15 @@ func (a *App) viewerReadoutStrip(th *ui.Theme) {
 	})
 }
 
+// viewerFooterMediaKey decides which transport row the footer shows: the
+// image tools, an empty gap while a video player opens, or the video controls
+// once the player exists. The player pointer is part of the key so the
+// controls appear when the background open finishes.
+type viewerFooterMediaKey struct {
+	Video  bool
+	Player *ui.VideoPlayer
+}
+
 func (a *App) viewerFooter(it *Item, th *ui.Theme, floating bool) {
 	a.viewerStatusChrome = true
 	bar := ui.Row().Style(s.Height(52), s.Padding(8, 12, 8, 12), s.Gap(4))
@@ -654,11 +663,23 @@ func (a *App) viewerFooter(it *Item, th *ui.Theme, floating bool) {
 		bar.Style(s.Background(th.Surface), s.BorderWidth(1, 0, 0, 0), s.BorderColor(th.Border.Alpha(.55)))
 	}
 	bar.Children(func() {
-		ui.Show(a.memo(func() bool { return it != nil && it.Kind == "video" }), func() {
-			a.viewerVideoControls(it, th)
-		}, func() {
-			a.viewerImageControls(th)
-			ui.Spacer()
+		key := a.memo(func() viewerFooterMediaKey {
+			return viewerFooterMediaKey{
+				Video:  it != nil && it.Kind == "video",
+				Player: a.viewer.Player,
+			}
+		})
+		ui.DynamicOn(key.Get, func(k viewerFooterMediaKey) {
+			if !k.Video {
+				a.viewerImageControls(th)
+				ui.Spacer()
+				return
+			}
+			if k.Player == nil {
+				ui.Spacer()
+				return
+			}
+			a.viewerVideoControls(k.Player, th)
 		})
 		a.viewerNavControls(it, th)
 	})
@@ -681,86 +702,99 @@ func (a *App) viewerImageControls(th *ui.Theme) {
 	ui.Box().Style(s.Width(1), s.Height(20), s.Background(th.Border), s.Margin(2, 6))
 }
 
-func (a *App) viewerVideoControls(it *Item, th *ui.Theme) {
-	p := a.viewer.Player
-	if p == nil {
-		ui.Spacer()
-		return
-	}
-	playing := p.Playing()
-	playIcon, playLabel := lucide.Play(), "播放 (Space)"
-	if playing {
-		playIcon, playLabel = lucide.Pause(), "暂停 (Space)"
-	}
-	components.IconButton(playIcon, playLabel, components.IconButtonPlain).OnClick(func() {
-		a.viewerTogglePlay()
+func (a *App) viewerVideoControls(p *ui.VideoPlayer, th *ui.Theme) {
+	// Each control follows its own piece of player state. The whole row is
+	// rebuilt when the player arrives, but play/pause, mute, speed and loop
+	// update in place so a click never tears down the slider or its drag.
+	playing := a.memo(func() bool { return p.Playing() })
+	ui.DynamicOn(playing.Get, func(on bool) {
+		playIcon, playLabel := lucide.Play(), "播放 (Space)"
+		if on {
+			playIcon, playLabel = lucide.Pause(), "暂停 (Space)"
+		}
+		components.IconButton(playIcon, playLabel, components.IconButtonPlain).OnClick(func() {
+			a.viewerTogglePlay()
+		})
 	})
 	components.IconButton(lucide.Rewind(), "后退 10 秒 (J)", components.IconButtonPlain).
 		OnClick(func() { a.viewerSeekBy(-10 * time.Second) })
 	components.IconButton(lucide.FastForward(), "前进 10 秒 (L)", components.IconButtonPlain).
 		OnClick(func() { a.viewerSeekBy(10 * time.Second) })
 
-	pos, dur := p.Position(), p.Duration()
-	if dur > 0 && pos > dur {
-		pos = dur
-	}
-	components.Text(fmt.Sprintf("%s / %s", formatClock(pos), formatClock(dur))).
-		FontSize(10.5).TextColor(th.TextMuted).SingleLine().Width(104)
-
-	durSec := dur.Seconds()
-	sliderDisabled := durSec <= 0
-	if durSec <= 0 {
-		durSec = 1
-	}
-	now := time.Now()
-	if !a.viewer.DraggingSeek && now.After(a.viewer.SeekUntil) {
-		a.viewer.SeekSeconds = math.Max(0, math.Min(durSec, pos.Seconds()))
-	}
-	ui.Box().Style(s.Grow(1), s.MinWidth(70), s.Height(24)).Children(func() {
-		slider := components.Slider(&a.viewer.SeekSeconds, 0, durSec)
-		slider.Label("播放进度").FillWidth()
-		if sliderDisabled {
-			slider.Disabled(true)
+	timeLabel := a.memo(func() string {
+		pos, dur := p.Position(), p.Duration()
+		if dur > 0 && pos > dur {
+			pos = dur
 		}
-		if slider.Changed() {
-			a.viewer.SeekUntil = time.Now().Add(700 * time.Millisecond)
-			a.viewerSeekTo(a.viewer.SeekSeconds)
+		return fmt.Sprintf("%s / %s", formatClock(pos), formatClock(dur))
+	})
+	components.Text(timeLabel).FontSize(10.5).TextColor(th.TextMuted).SingleLine().Width(104)
+
+	// The duration is not known until the player finishes opening, so the
+	// slider has to wait for it; rebuilding only this branch when the value
+	// arrives keeps the other buttons and the transport in place.
+	duration := a.memo(func() float64 { return p.Duration().Seconds() })
+	ui.DynamicOn(duration.Get, func(durSec float64) {
+		sliderDisabled := durSec <= 0
+		hi := durSec
+		if hi <= 0 {
+			hi = 1
 		}
-		_, _, held := slider.Dragged()
-		a.viewer.DraggingSeek = held
+		ui.Box().Style(s.Grow(1), s.MinWidth(70), s.Height(24)).Children(func() {
+			slider := components.Slider(&a.viewer.SeekSeconds, 0, hi, components.SliderOptions{
+				OnChange: func(seconds float64) {
+					a.viewer.SeekUntil = time.Now().Add(700 * time.Millisecond)
+					a.viewerSeekTo(seconds)
+				},
+			})
+			slider.Label("播放进度").FillWidth()
+			if sliderDisabled {
+				slider.Disabled(true)
+			}
+		})
 	})
 
-	rateLabel := fmt.Sprintf("%g×", p.Rate())
-	if p.Rate() == 1 {
-		rateLabel = "1×"
-	}
-	speed := components.Button(rateLabel, components.ButtonGhost).
-		Style(s.Width(44), s.Height(28), s.Padding(0, 6), s.Radius(7)).
-		Tooltip("播放速度")
-	speed.OnClick(func() {
-		a.viewerCycleRate()
+	rate := a.memo(func() float64 { return p.Rate() })
+	ui.DynamicOn(rate.Get, func(r float64) {
+		rateLabel := fmt.Sprintf("%g×", r)
+		if r == 1 {
+			rateLabel = "1×"
+		}
+		speed := components.Button(rateLabel, components.ButtonGhost).
+			Style(s.Width(44), s.Height(28), s.Padding(0, 6), s.Radius(7)).
+			Tooltip("播放速度")
+		speed.OnClick(func() {
+			a.viewerCycleRate()
+		})
 	})
 
-	muteIcon, muteLabel := lucide.Volume2(), "静音 (M)"
-	if p.Muted() {
-		muteIcon, muteLabel = lucide.VolumeX(), "取消静音 (M)"
-	}
-	components.IconButton(muteIcon, muteLabel, components.IconButtonPlain).OnClick(func() {
-		a.viewerToggleMute()
+	muted := a.memo(func() bool { return p.Muted() })
+	ui.DynamicOn(muted.Get, func(off bool) {
+		muteIcon, muteLabel := lucide.Volume2(), "静音 (M)"
+		if off {
+			muteIcon, muteLabel = lucide.VolumeX(), "取消静音 (M)"
+		}
+		components.IconButton(muteIcon, muteLabel, components.IconButtonPlain).OnClick(func() {
+			a.viewerToggleMute()
+		})
 	})
-	loopIcon := lucide.Repeat()
-	if a.settings.LoopVideo {
-		loopIcon = lucide.Repeat1()
-	}
-	loop := components.IconButton(loopIcon, "循环播放", components.IconButtonPlain)
-	if a.settings.LoopVideo {
-		loop = loop.Style(s.TextColor(th.Accent))
-	}
-	loop.OnClick(func() {
-		a.settings.LoopVideo = !a.settings.LoopVideo
-		_ = saveSettings(a.settings)
-		p.SetLoop(a.settings.LoopVideo)
-		a.refresh()
+
+	loopOn := a.memo(func() bool { return a.settings.LoopVideo })
+	ui.DynamicOn(loopOn.Get, func(on bool) {
+		loopIcon := lucide.Repeat()
+		if on {
+			loopIcon = lucide.Repeat1()
+		}
+		loop := components.IconButton(loopIcon, "循环播放", components.IconButtonPlain)
+		if on {
+			loop = loop.Style(s.TextColor(th.Accent))
+		}
+		loop.OnClick(func() {
+			a.settings.LoopVideo = !a.settings.LoopVideo
+			_ = saveSettings(a.settings)
+			p.SetLoop(a.settings.LoopVideo)
+			a.refresh()
+		})
 	})
 }
 
