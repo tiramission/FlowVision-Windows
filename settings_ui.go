@@ -161,6 +161,13 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Build:       a.themeSetting,
 						},
 						{
+							ID: "interface-font", Title: "界面字体",
+							Description: "默认随应用，可切换系统字体或导入本地字体",
+							Keywords:    []string{"font", "typeface", "字体", "界面字体", "导入字体"},
+							Leading:     settingsIcon(lucide.Type()),
+							Build:       a.interfaceFontSetting,
+						},
+						{
 							ID: "thumbs", Title: "缩略图宽度",
 							Description: "网格视图里的缩略图尺寸",
 							Keywords:    []string{"thumbnail", "thumb", "缩略图"},
@@ -622,6 +629,30 @@ func (a *App) themeSetting() {
 				components.Text(themeName(key)).SingleLine()
 			})
 		}
+	})
+}
+
+func (a *App) interfaceFontSetting() {
+	c := ui.Current()
+	t := c.Theme()
+	trigger := ui.ButtonBase().Label("界面字体")
+	trigger.Style(
+		s.Width(240), s.MinHeight(t.Space(7)), s.Padding(t.Space(1), t.Space(2.5)),
+		s.Radius(t.Space(1.5)), s.Align(s.Center), s.Gap(t.Space(1.5)),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		s.TextColor(s.Palette.Text),
+	)
+	trigger.Children(func() {
+		components.Text(a.memo(func() string {
+			return interfaceFontPreferenceLabel(a.draft.InterfaceFont)
+		})).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		components.Icon(lucide.ChevronDown()).Style(
+			s.Width(t.Space(3.5)), s.Height(t.Space(3.5)),
+			s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
+	})
+	trigger.OnClick(func() {
+		a.later(a.openFontPicker)
 	})
 }
 

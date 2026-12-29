@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/egoist/mygo"
@@ -20,7 +21,11 @@ type TabState struct {
 
 // Settings is the app's preferences, stored as settings.json in user data.
 type Settings struct {
-	Theme               string     `json:"theme"` // system | dark | light
+	Theme string `json:"theme"` // system | dark | light
+	// InterfaceFont picks the interface family: "" uses the font shipped with
+	// the app, "system" the platform's own font, anything else a family name
+	// from the system or imported into the user data fonts/ folder.
+	InterfaceFont       string     `json:"interfaceFont,omitempty"`
 	ThumbSize           int        `json:"thumbSize"`
 	GridGap             int        `json:"gridGap"`
 	ShowCardNames       bool       `json:"showCardNames"`
@@ -181,6 +186,7 @@ func parseSettings(data []byte) (Settings, bool) {
 }
 
 func mergeSettings(def, s Settings) Settings {
+	s.InterfaceFont = strings.TrimSpace(s.InterfaceFont)
 	if s.ThumbSize < 80 {
 		s.ThumbSize = def.ThumbSize
 	}

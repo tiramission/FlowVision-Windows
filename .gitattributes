@@ -8,7 +8,7 @@
 *.png binary
 *.exe binary
 
-# MiSans fonts are binary assets: never normalize their line endings.
+# Font files, if added, are binary assets: never normalize their line endings.
 *.otf binary
 *.ttf binary
 *.ttc binary

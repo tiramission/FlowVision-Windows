@@ -184,9 +184,7 @@ func (a *App) aboutModal() {
 			components.Text("Windows 重写：Go 后端与 MyGo 原生 ui 包；不使用 WebView2、HTML 或 JavaScript。").
 				FontSize(10.5).TextColor(s.Palette.TextMuted)
 			components.Text("许可证：GPL-3.0").FontSize(10.5)
-			if family := ui.Current().Theme().Font; family != "" {
-				components.Text("界面字体：" + family + "（小米科技有限责任公司）").FontSize(10.5).TextColor(s.Palette.TextMuted)
-			}
+			components.Text("界面字体：" + interfaceFontSummary()).FontSize(10.5).TextColor(s.Palette.TextMuted)
 			ui.Row().Style(s.Justify(s.SpaceBetween)).Children(func() {
 				components.Button("检查更新", components.ButtonSecondary).OnClick(func() {
 					a.checkForUpdates()

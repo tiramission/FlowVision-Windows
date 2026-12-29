@@ -114,13 +114,11 @@ func viewerPalette() *ui.Theme {
 // a custom palette replaces Onevra's defaults.
 func applyThemePreferences(t *ui.Theme) {
 	// The interface font is an appearance preference like the palette, so it
-	// applies to the gallery and the viewer chrome alike. On a coarse display
-	// it steps aside for the platform's hinted font (interfaceFontAt).
-	c := ui.Current()
-	if family := interfaceFontAt(c.Scale().Get()); family != "" {
+	// applies to the gallery and the viewer chrome alike.
+	if family := interfaceFont(); family != "" {
 		t.Font = family
 	}
-	p := c.Preferences()
+	p := ui.Current().Preferences()
 	if p.HighContrast {
 		t.Border = t.Border.Mix(t.Text, 0.45)
 		t.TextMuted = t.TextMuted.Mix(t.Text, 0.4)
@@ -145,15 +143,15 @@ func shapeInterfaceText(p *ui.Painter, text string, size float32, weight int, wi
 // the font's ascent and descent describe the em box, whose band is much taller
 // than the glyphs, and where the ink lands inside that band shifts with the
 // pixel grid as the size changes — a single ratio was 2 px off at one size and
-// right at another. Entries come from TestMeasureInkRise, which prints them for
-// the shipped font and the platform's; sizes not listed interpolate.
+// right at another. Entries come from TestMeasureInkRise for the shipped
+// interface font; sizes not listed interpolate.
 var inkRiseAt = []struct{ size, rise float32 }{
-	{9, 0.390},
-	{10, 0.389},
-	{10.5, 0.460},
-	{11, 0.406},
-	{12, 0.412},
-	{13, 0.418},
+	{9, 0.460},
+	{10, 0.436},
+	{10.5, 0.402},
+	{11, 0.416},
+	{12, 0.399},
+	{13, 0.401},
 }
 
 // inkRise interpolates the measured ratio for a size.
@@ -172,8 +170,8 @@ func inkRise(size float32) float32 {
 	return table[len(table)-1].rise
 }
 
-// textCentreOffset positions a pill's label by the centre of its ink. Use the
-// baseline of the actual layout, including when the window selects MiSans.
+// textCentreOffset positions a pill's label by the centre of its ink, using
+// the baseline of the actual layout drawn with the window's font.
 func textCentreOffset(boxH float32, layout *ui.TextLayout, size float32) float32 {
 	if len(layout.Lines) == 0 {
 		return boxH / 2

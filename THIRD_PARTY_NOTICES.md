@@ -82,10 +82,31 @@ This notice is informational; the GPL-3.0 license in `LICENSE` governs the
 FlowVision source as a whole. The MIT and BSD licenses above apply only to
 their respective components.
 
-## MiSans（可选）
+## LXGW Neo XiHei（霞鹜新晰黑）
 
-- Project: https://hyperos.mi.com/font/zh
-- Used for: the interface font, when the build ships it in `resources/fonts`.
-- License: MiSans 字体知识产权许可协议（小米科技有限责任公司）。字体按官方发布
-  的原文件使用，未做子集化、转换或改名；About 窗口与本文档注明使用了 MiSans。
-  随应用分发的字体文件不属于 GPL-3.0。
+- Project: https://github.com/lxgw/LxgwNeoXiHei
+- Version: v1.309（2026-11-11），文件 `LXGWNeoXiHei.ttf`
+- Used for: 默认界面字体。随应用安装在资源目录的 `fonts/` 下（`resources/fonts`），
+  启动时注册为 `LXGW Neo XiHei`；关于窗口显示当前界面字体。设置里可切换为系统字体
+  或导入本机的其他字体，导入文件只保存在用户数据目录，不随应用分发。
+- License: IPA Font License 1.0（https://opensource.org/licenses/IPA/ 或
+  https://moji.or.jp/ipafont/license ）。协议全文随字体放在
+  `resources/fonts/LICENSE.md`，构建后位于资源目录的 `fonts/LICENSE.md`。
+
+本字体是 IPA 字体（IPAex Gothic）的衍生字体，版权归 IPA 与 LXGW 所有：
+
+```text
+Copyright(c) 2021-2026 LXGW;
+Information-technology Promotion Agency, Japan (IPA), 2003-2019.
+You must accept "https://opensource.org/licenses/IPA/" to use this product.
+```
+
+字体按官方发布的原文件分发，未做子集化、格式转换或改名。按 IPA Font License
+1.0 第 3 条第 1 款第 2 项，衍生字体再分发时必须提供恢复为 IPA 原始字体的方法：
+
+1. 从 https://moji.or.jp/ipafont/ipafontdownload/ 下载 IPAex 字体；
+2. 用其中的 `IPAexGothic.ttf` 替换资源目录 `fonts/` 下的 `LXGWNeoXiHei.ttf`
+   （删除该文件则界面回退系统字体）；
+3. 重启应用。应用按字体文件自身的名称表注册字体，替换后无需修改代码。
+
+该文件不属于 GPL-3.0。

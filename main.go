@@ -179,7 +179,6 @@ func openMainWindow() {
 		app.syncWindowMinimum()
 		app.refresh()
 		app.startUpdateAutoCheck()
-		app.detectInstalledInterfaceFont()
 		pendingMu.Lock()
 		p := pendingOpen
 		pendingOpen = ""

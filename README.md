@@ -62,6 +62,7 @@ irm https://github.com/tiramission/FlowVision-Windows/releases/latest/download/i
 - **多选**：`Ctrl+点击`、`Shift+点击`、`Ctrl+M` 或右键「选择…」进入；「选择…」提供全选、按类型选择、选择同类、反向选择。
 - **文件操作**：回收站删除、永久删除、重命名、新建文件夹、资源管理器定位、默认程序打开、复制路径。
 - **签名更新**：Ed25519 校验，支持增量补丁；应用内中文更新面板负责检查、显示发布说明、下载进度、安装与重启。
+- **界面字体**：默认使用随安装包分发的霞鹜新晰黑；设置「外观 → 界面字体」可选系统默认、系统字体或导入本机的 `.ttf` / `.otf` / `.ttc` 字体（复制到 `%APPDATA%\FlowVision\fonts`，下次启动继续生效）。
 
 ## 快捷键
 
@@ -123,7 +124,7 @@ pwsh tools/bench_thumb.ps1 -Go "C:\path\to\go.exe" -Backend auto
 pwsh tools/bench_viewer.ps1 -Go "C:\path\to\go.exe" -Runs 10 -Out docs\viewer-bench-app.json
 ```
 
-诊断用的环境变量：`FLOWVISION_THUMB_BACKEND=go|wic|shell|embedded` 切换缩略图后端（默认 `auto`）；`FLOWVISION_VIEWER_PREVIEW=fast|hq|legacy`、`FLOWVISION_VIEWER_SCALER=fast|hq`、`FLOWVISION_VIEWER_CACHE=off`、`FLOWVISION_UI_FONT` 用于查看器与字体的对照实验；`FLOWVISION_VIEWER_PRELOAD=off` 只用于基准隔离。
+诊断用的环境变量：`FLOWVISION_THUMB_BACKEND=go|wic|shell|embedded` 切换缩略图后端（默认 `auto`）；`FLOWVISION_VIEWER_PREVIEW=fast|hq|legacy`、`FLOWVISION_VIEWER_SCALER=fast|hq`、`FLOWVISION_VIEWER_CACHE=off` 用于查看器的对照实验；`FLOWVISION_VIEWER_PRELOAD=off` 只用于基准隔离。
 
 ## 已知限制
 
@@ -154,4 +155,4 @@ pwsh tools/bench_viewer.ps1 -Go "C:\path\to\go.exe" -Runs 10 -Out docs\viewer-be
 
 原项目 [FlowVision](https://github.com/netdcy/FlowVision) 是 macOS Swift/AppKit 应用，GPL-3.0。本仓库是独立重写，沿用 GPL-3.0，未包含上游二进制或 AppKit 代码。
 
-界面控件与 Lucide 图标源自 [Onevra](https://github.com/oneo-me/onevra)（MIT）与 [Lucide](https://lucide.dev)（ISC），代码已放在本仓库的 `internal/components`、`internal/lucide` 中，不再依赖外部模块。界面字体为 MiSans（小米科技，随安装包分发）。完整第三方声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。
+界面控件与 Lucide 图标源自 [Onevra](https://github.com/oneo-me/onevra)（MIT）与 [Lucide](https://lucide.dev)（ISC），代码已放在本仓库的 `internal/components`、`internal/lucide` 中，不再依赖外部模块。界面字体为 [LXGW Neo XiHei 霞鹜新晰黑](https://github.com/lxgw/LxgwNeoXiHei)（IPA Font License 1.0，随安装包分发，字体文件与许可全文在 `resources/fonts`）。完整第三方声明见 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)。

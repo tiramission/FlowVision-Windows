@@ -154,6 +154,7 @@ func (a *App) shell() {
 	a.aboutModal()
 	a.settingsModal()
 	a.settingsDiscardModal()
+	a.fontPickerModal()
 	a.helpModal()
 	a.updateModal()
 	a.remoteDialog()

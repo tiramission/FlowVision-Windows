@@ -76,6 +76,10 @@ func (a *App) setThumbSize(delta int) {
 func (a *App) openSettings() {
 	a.fillSettingsDraft(a.settings)
 	a.settingsUI.Query = ""
+	a.fontPickerOpen = false
+	a.fontPickerQuery = ""
+	a.fontPendingRemove = ""
+	a.fontErr = ""
 	a.cacheInfo = thumbCacheInfo()
 	a.bindingCapture = ""
 	a.bindingCaptureNote = ""
@@ -91,6 +95,7 @@ func (a *App) openSettings() {
 // the Settings file, not unsaved preference changes.
 func settingsEditingEqual(a, b Settings) bool {
 	return a.Theme == b.Theme &&
+		a.InterfaceFont == b.InterfaceFont &&
 		a.ThumbSize == b.ThumbSize &&
 		a.GridGap == b.GridGap &&
 		a.ShowCardNames == b.ShowCardNames &&
@@ -155,6 +160,10 @@ func (a *App) closeSettingsNow() {
 	a.showSettings = false
 	a.settingsModalOpen = false
 	a.settingsConfirm = false
+	a.fontPickerOpen = false
+	a.fontPickerQuery = ""
+	a.fontPendingRemove = ""
+	a.fontErr = ""
 	a.bindingCapture = ""
 	a.bindingCaptureNote = ""
 	after := a.settingsCloseAfter
@@ -224,10 +233,15 @@ func (a *App) applySettings() {
 	a.sidebar = s.Sidebar
 	a.sidebarWidth = s.SidebarWidth
 	_ = saveSettings(s)
+	setInterfaceFont(resolveInterfaceFontPreference(s.InterfaceFont))
 	a.syncWindowMinimum()
 	a.showSettings = false
 	a.settingsModalOpen = false
 	a.settingsConfirm = false
+	a.fontPickerOpen = false
+	a.fontPickerQuery = ""
+	a.fontPendingRemove = ""
+	a.fontErr = ""
 	a.settingsCloseAfter = nil
 	a.bindingCapture = ""
 	a.bindingCaptureNote = ""
@@ -306,13 +320,10 @@ func (a *App) uiTheme() *ui.Theme {
 }
 
 // themeCacheKey names everything a palette is built from, so a cached theme is
-// only reused while all of it is unchanged. The display's scale is part of it:
-// it decides which font family the interface draws in.
+// only reused while all of it is unchanged. The interface font is part of it.
 func themeCacheKey(dark bool) string {
-	c := ui.Current()
-	p := c.Preferences()
-	return fmt.Sprintf("%t|%s|%g|%t|%g",
-		dark, interfaceFontAt(c.Scale().Get()), c.Scale().Get(), p.HighContrast, p.TextScale)
+	p := ui.Current().Preferences()
+	return fmt.Sprintf("%t|%s|%t|%g", dark, interfaceFont(), p.HighContrast, p.TextScale)
 }
 
 // darkroomTheme is the viewer's palette, built once per set of preferences for

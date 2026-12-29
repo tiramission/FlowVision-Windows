@@ -126,6 +126,17 @@ type App struct {
 	draftPreload       float64
 	draftTheme         string
 	draftSort          string
+	// fontPickerOpen drives the interface-font chooser mounted over the
+	// settings dialog; fontChoices is the snapshot it lists, refreshed when
+	// opened and after an import or removal. fontPickerRev marks a change to
+	// the choices so the list's dynamic region rebuilds.
+	fontPickerOpen    bool
+	fontPickerQuery   string
+	fontPickerRev     int
+	fontChoices       []fontChoice
+	fontErr           string
+	fontPendingRemove string
+	fontImporting     bool
 	// draftArchivePasswords holds the multiline password editor's text while
 	// the settings dialog is open. Lines map 1:1 to the stored list on save;
 	// an empty line is a blank the user can come back to, not a password.

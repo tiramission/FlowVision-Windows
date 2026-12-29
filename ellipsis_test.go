@@ -10,7 +10,7 @@ import (
 // The same one-line layout bounds both a filename and its ellipsis, even
 // when CJK text and multi-code-point characters share a caption.
 func TestEllipsizeTextFitsTheWidth(t *testing.T) {
-	registerShippedFont(t)
+	family := useShippedFont(t)
 	const label = "假期照片_👩‍💻_café_2024_12_07_20_56_48.jpeg"
 	const size, weight = float32(11), 400
 	widths := []float32{40, 80, 100}
@@ -18,7 +18,7 @@ func TestEllipsizeTextFitsTheWidth(t *testing.T) {
 	var shortened []*ui.TextLayout
 	tt := ui.NewTester(func() {
 		theme := ui.LightTheme()
-		theme.Font = "MeasureMiSans"
+		theme.Font = family
 		ui.Current().SetTheme(theme)
 		ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill)).Draw(func(p *ui.Painter, _ ui.Rect) {
 			full = shapeInterfaceText(p, label, size, weight, 0)
