@@ -1177,7 +1177,7 @@ func (a *App) tabStrip() {
 		components.IconButton(lucide.Plus(), "新建标签页 (Ctrl+T)", components.IconButtonPlain).
 			Style(s.Width(30), s.Height(30)).Tooltip("新建标签页 (Ctrl+T)").
 			OnClick(func() { a.later(func() { a.newTab("") }) })
-		updateBtn := components.IconButton(lucide.CloudDownload(), "检查更新", components.IconButtonPlain).
+		updateBtn := components.IconButton(lucide.Download(), "检查更新", components.IconButtonPlain).
 			Style(s.Width(30), s.Height(30)).Tooltip("从 GitHub Release 检查签名更新")
 		updateBtn.Style(s.When(a.memo(func() bool { return a.updateAvailable != nil }), s.TextColor(s.Palette.Accent)))
 		updateBtn.OnClick(a.checkForUpdates)
