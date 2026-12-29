@@ -10,6 +10,7 @@ import (
 
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -442,15 +443,17 @@ func (a *App) viewerChrome(th *ui.Theme) {
 }
 
 func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
-	bar := ui.Row().Style(s.Height(50), s.Padding(8, 14, 8, 14), s.Gap(8))
+	bar := ui.Row().Style(s.Gap(8))
 	if floating {
+		// Liquid Glass floating bar: the picture stays visible in the margin
+		// around the capsule and refracts through it.
 		bar.Style(
-			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0),
-			s.Background(th.Surface.Alpha(.94)),
-			s.BorderWidth(0, 0, 1, 0), s.BorderColor(th.Border.Alpha(.6)),
-		)
+			s.Position(s.Absolute), s.Left(12), s.Right(12), s.Top(10),
+			s.Height(46), s.Padding(7, 10, 7, 12), s.Radius(23),
+		).Material(glass.Glass{})
 	} else {
-		bar.Style(s.Background(th.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(th.Border.Alpha(.55)))
+		bar.Style(s.Height(50), s.Padding(8, 14, 8, 14),
+			s.Background(th.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(th.Border.Alpha(.55)))
 	}
 	bar.Children(func() {
 		if it == nil {
@@ -465,7 +468,11 @@ func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
 		if it.Kind == "video" {
 			icon = lucide.Film()
 		}
-		ui.Box().Style(s.Width(30), s.Height(30), s.Radius(8), s.Background(th.SurfaceHover), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		iconBg := th.SurfaceHover
+		if floating {
+			iconBg = th.Text.Alpha(.08)
+		}
+		ui.Box().Style(s.Width(30), s.Height(30), s.Radius(8), s.Background(iconBg), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			components.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(th.TextMuted))
 		})
 		title := ui.Column().Style(s.Grow(1), s.MinWidth(0))
@@ -652,15 +659,15 @@ type viewerFooterMediaKey struct {
 
 func (a *App) viewerFooter(it *Item, th *ui.Theme, floating bool) {
 	a.viewerStatusChrome = true
-	bar := ui.Row().Style(s.Height(52), s.Padding(8, 12, 8, 12), s.Gap(4))
+	bar := ui.Row().Style(s.Gap(4))
 	if floating {
 		bar.Style(
-			s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0),
-			s.Background(th.Surface.Alpha(.94)),
-			s.BorderWidth(1, 0, 0, 0), s.BorderColor(th.Border.Alpha(.6)),
-		)
+			s.Position(s.Absolute), s.Left(12), s.Right(12), s.Bottom(10),
+			s.Height(52), s.Padding(8, 12, 8, 12), s.Radius(26),
+		).Material(glass.Glass{})
 	} else {
-		bar.Style(s.Background(th.Surface), s.BorderWidth(1, 0, 0, 0), s.BorderColor(th.Border.Alpha(.55)))
+		bar.Style(s.Height(52), s.Padding(8, 12, 8, 12),
+			s.Background(th.Surface), s.BorderWidth(1, 0, 0, 0), s.BorderColor(th.Border.Alpha(.55)))
 	}
 	bar.Children(func() {
 		key := a.memo(func() viewerFooterMediaKey {
@@ -1886,7 +1893,8 @@ func (a *App) drawViewerStats(th *ui.Theme) {
 func (a *App) drawViewerStatsFloat(th *ui.Theme) {
 	stats := a.viewerStatsMemo()
 	ui.Show(ui.NewMemo(func() bool { return len(stats.Get()) > 0 }), func() {
-		row := ui.Row().Style(s.Padding(4, 10), s.Radius(999), s.Gap(8), s.Background(s.RGBA(0, 0, 0, 0.45)), s.Align(s.Center)).PassThrough(true)
+		row := ui.Row().Style(s.Padding(4, 10), s.Radius(999), s.Gap(8), s.Align(s.Center)).PassThrough(true)
+		row.Material(glass.Glass{Style: glass.Clear, Tint: s.RGBA(0, 0, 0, .32)})
 		row.Children(func() {
 			ui.For(stats, func(st viewerStat) string { return st.Text }, func(st viewerStat) {
 				// The pill sits on a photograph, not on a bar, so the quiet

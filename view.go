@@ -8,6 +8,7 @@ import (
 
 	"flowvision/internal/components"
 	"flowvision/internal/lucide"
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -1940,13 +1941,18 @@ func (a *App) selectionBar() {
 					return w - a.sidebarLayoutWidth(w)
 				}),
 				s.Bottom(bottomBarHeight+12), s.Height(52), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
-				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				// The count and the actions are panes of one Liquid Glass
+				// container: close enough that their surfaces merge into one
+				// floating island while the gallery stays visible around it.
+				t := ui.Current().Theme()
+				glassGroup := glass.NewGroup(glass.Group{Radius: t.Space(4.5)})
+				glassGroup.Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					// The count alone says how many, not what: a run of videos
 					// and a run of folders read the same. One short breakdown
 					// answers the question the actions beside it are about to
 					// act on.
-					ui.Box().Style(s.Padding(9, 4), s.Radius(pillRadius), s.Background(s.Palette.Surface),
-						s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.8))).Children(func() {
+					glassGroup.Pane(ui.Box().Style(s.Height(t.Space(9)), s.Padding(0, t.Space(3)),
+						s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 							components.Text(a.memo(func() string {
 								n := 0
@@ -1968,7 +1974,7 @@ func (a *App) selectionBar() {
 								})).FontSize(10).TextColor(s.Palette.TextMuted).SingleLine()
 							})
 						})
-					})
+					}))
 					ui.DynamicOn(a.memo(func() selectionBarKey {
 						tab := a.tab()
 						if tab == nil {
@@ -2006,7 +2012,7 @@ func (a *App) selectionBar() {
 							)
 						}
 						items = append(items, components.FloatingButtonGroupItem{ID: "clear", Label: "取消选择", Icon: lucide.X, Shortcut: "Esc"})
-						group := components.FloatingButtonGroup("选中项操作", components.FloatingButtonGroupRaised, ui.Horizontal, items)
+						group := components.FloatingButtonGroup("选中项操作", components.FloatingButtonGroupGlass, ui.Horizontal, items)
 						group.OnChoose = func(id string) {
 							switch id {
 							case "open":
@@ -2026,6 +2032,7 @@ func (a *App) selectionBar() {
 								a.later(a.exitMultiSelect)
 							}
 						}
+						glassGroup.Pane(group.Element)
 					})
 				})
 			})

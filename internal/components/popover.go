@@ -38,12 +38,9 @@ func PopoverSignal(anchor ui.Element, sig *ui.Signal[bool], build func(panel ui.
 			s.Padding(t.Space(3)),
 			s.Gap(t.Space(2)),
 			s.Margin(t.Space(1), 0, 0, 0),
-			s.Radius(t.Space(2)),
+			s.Radius(t.Space(3)),
 			s.TextColor(s.Palette.Text),
-			s.BorderWidth(1),
-			s.BorderColor(s.Palette.Border),
-			s.Shadow(s.BoxShadow{X: 0, Y: t.Space(1), Blur: t.Space(4), Spread: 0, Color: s.RGBA(0, 0, 0, .16)}),
-		).Material(glass.Glass{Tint: s.Palette.Surface.Alpha(.96)})
+		).Material(glass.Glass{Tint: s.Palette.Surface.Alpha(.72)})
 		if build != nil {
 			build(panel)
 		}
@@ -93,12 +90,8 @@ func DialogSignal(sig *ui.Signal[bool], closed func(), build func(panel ui.Eleme
 		panel.Style(
 			s.Padding(t.Space(5)),
 			s.Gap(t.Space(3)),
-			s.Radius(t.Space(3)),
-			s.Background(s.Palette.Surface),
-			s.BorderWidth(1),
-			s.BorderColor(s.Palette.Border),
-			s.Shadow(s.BoxShadow{X: 0, Y: t.Space(2), Blur: t.Space(7), Spread: 0, Color: s.RGBA(0, 0, 0, .22)}),
-		)
+			s.Radius(t.Space(4)),
+		).Material(glass.Glass{Tint: s.Palette.Surface.Alpha(.72)})
 		if build != nil {
 			build(panel)
 		}

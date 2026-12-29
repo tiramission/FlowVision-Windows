@@ -13,6 +13,9 @@ const (
 	FloatingButtonGroupMuted FloatingButtonGroupVariant = iota
 	// FloatingButtonGroupRaised lifts the group on a shadowed face.
 	FloatingButtonGroupRaised
+	// FloatingButtonGroupGlass leaves the face transparent for a glass.Group
+	// pane around it; the glass container paints the surface behind it.
+	FloatingButtonGroupGlass
 )
 
 // FloatingButtonGroupItem is one button of a group. Separator draws a hairline
@@ -44,13 +47,18 @@ func FloatingButtonGroup(label string, variant FloatingButtonGroupVariant, orien
 	t := c.Theme()
 	g := &FloatingButtonGroupControl{}
 	bg, border := s.Palette.Surface, s.Palette.Border
+	radius := t.Space(2.5)
 	var shadow s.Attr
-	if variant == FloatingButtonGroupRaised {
+	switch variant {
+	case FloatingButtonGroupRaised:
 		shadow = s.Shadow(s.BoxShadow{X: 0, Y: t.Space(.5), Blur: t.Space(2), Spread: 0, Color: s.RGBA(0, 0, 0, .16)})
+	case FloatingButtonGroupGlass:
+		bg, border = s.Transparent, s.Transparent
+		radius = t.Space(4.5)
 	}
 	bar := ui.Row().Style(
 		s.Align(s.Center), s.Gap(t.Space(.5)),
-		s.Padding(t.Space(.75)), s.Radius(t.Space(2.5)),
+		s.Padding(t.Space(.75)), s.Radius(radius),
 		s.Background(bg), s.BorderWidth(1), s.BorderColor(border), shadow,
 	).Role(ui.RoleGroup).Label(label)
 	if orientation == ui.Vertical {
