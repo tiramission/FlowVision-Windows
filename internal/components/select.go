@@ -62,7 +62,7 @@ func (p *SelectParts[T]) Popup(build func(panel ui.Element)) {
 			s.Padding(t.Space(1)),
 			s.Radius(t.Space(3)),
 			s.TextColor(s.Palette.Text),
-		).Material(glass.Glass{Tint: s.Palette.Surface.Alpha(.78)})
+		).Material(glass.Glass{Tint: s.Palette.Surface.Alpha(.72)})
 		build(panel)
 	})
 }
@@ -98,18 +98,21 @@ func Select[T comparable](selected *T) *SelectParts[T] {
 	sig := selectSignal(selected)
 	base := ui.SelectBase(sig)
 	parts := &SelectParts[T]{Trigger: C(base.Trigger), sel: base, field: selected, sig: sig, th: t}
+	bg, hover, pressed, border := GlassControlColors()
 	parts.Trigger = parts.Trigger.Style(
 		s.MinHeight(t.Space(7)), s.Padding(t.Space(1), t.Space(2.5)),
-		s.Radius(t.Space(1.5)), s.Align(s.Center),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Hover(s.Background(s.Palette.SurfaceHover)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		s.Radius(t.Space(2)), s.Align(s.Center),
+		s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
+		s.Hover(s.Background(hover)),
+		s.Pressed(s.Background(pressed)),
+		s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 0, Color: GlassInsetHighlight(), Inset: true}),
 	)
 	return parts
 }
 
-// Glass gives the trigger a translucent face for use on a glass bar. Selects
-// on solid settings cards keep the default opaque field face.
+// Glass keeps the trigger on the shared translucent control face. Selects are
+// glass by default now; the method remains for callers and chains the same
+// hover/pressed recipe explicitly.
 func (p *SelectParts[T]) Glass() *SelectParts[T] {
 	t := p.theme()
 	bg, hover, pressed, border := GlassControlColors()

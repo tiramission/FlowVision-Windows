@@ -452,8 +452,12 @@ func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
 			s.Height(46), s.Padding(7, 10, 7, 12), s.Radius(23),
 		).Material(glass.Glass{})
 	} else {
+		// The windowed viewer chrome is glass too: a tinted pane over the dark
+		// canvas with a hairline edge, keeping the canvas itself neutral for
+		// accurate colour judgement.
 		bar.Style(s.Height(50), s.Padding(8, 14, 8, 14),
-			s.Background(th.Surface), s.BorderWidth(0, 0, 1, 0), s.BorderColor(th.Border.Alpha(.55)))
+			s.BorderWidth(0, 0, 1, 0), s.BorderColor(th.Border.Alpha(.55))).
+			Material(glass.Glass{Tint: th.Surface.Alpha(.68)})
 	}
 	bar.Children(func() {
 		if it == nil {
@@ -468,11 +472,9 @@ func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
 		if it.Kind == "video" {
 			icon = lucide.Film()
 		}
-		iconBg := th.SurfaceHover
-		if floating {
-			iconBg = th.Text.Alpha(.08)
-		}
-		ui.Box().Style(s.Width(30), s.Height(30), s.Radius(8), s.Background(iconBg), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		iconBg := th.Text.Alpha(.08)
+		iconBorder := th.Border.Alpha(.55)
+		ui.Box().Style(s.Width(30), s.Height(30), s.Radius(8), s.Background(iconBg), s.BorderWidth(1), s.BorderColor(iconBorder), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			components.Icon(icon).Style(s.Width(15), s.Height(15), s.TextColor(th.TextMuted))
 		})
 		title := ui.Column().Style(s.Grow(1), s.MinWidth(0))
@@ -667,7 +669,8 @@ func (a *App) viewerFooter(it *Item, th *ui.Theme, floating bool) {
 		).Material(glass.Glass{})
 	} else {
 		bar.Style(s.Height(52), s.Padding(8, 12, 8, 12),
-			s.Background(th.Surface), s.BorderWidth(1, 0, 0, 0), s.BorderColor(th.Border.Alpha(.55)))
+			s.BorderWidth(1, 0, 0, 0), s.BorderColor(th.Border.Alpha(.55))).
+			Material(glass.Glass{Tint: th.Surface.Alpha(.68)})
 	}
 	bar.Children(func() {
 		key := a.memo(func() viewerFooterMediaKey {
@@ -706,7 +709,7 @@ func (a *App) viewerImageControls(th *ui.Theme) {
 		OnClick(a.viewerCenter)
 	components.IconButton(lucide.RotateCw(), "顺时针旋转 (R)", components.IconButtonPlain).
 		OnClick(func() { a.viewerRotate(90) })
-	ui.Box().Style(s.Width(1), s.Height(20), s.Background(th.Border), s.Margin(2, 6))
+	ui.Box().Style(s.Width(1), s.Height(20), s.Background(components.GlassHairline()), s.Margin(2, 6))
 }
 
 func (a *App) viewerVideoControls(p *ui.VideoPlayer, th *ui.Theme) {
@@ -1469,10 +1472,10 @@ func (a *App) viewerInfoPanel(it *Item, th *ui.Theme) {
 	winW := c.Size().Peek().Width
 	ui.Column().Style(
 		s.Width(viewerInfoPanelWidth(winW)), s.Height(s.Fill),
-		s.Background(th.Surface), s.BorderColor(th.Border.Alpha(.7)),
 		s.BorderWidth(s.Pad(0, 0, 0, 1).Logical()),
+		s.BorderColor(th.Border.Alpha(.55)),
 		s.Padding(12, 14), s.Gap(10),
-	).Children(func() {
+	).Material(glass.Glass{Tint: th.Surface.Alpha(.68)}).Children(func() {
 		ui.Row().Style(s.Gap(7), s.Align(s.Center)).Children(func() {
 			components.Icon(lucide.Info()).Style(s.Width(14), s.Height(14), s.TextColor(th.TextMuted))
 			components.Text("信息").FontSize(12).FontWeight(600)
@@ -1499,7 +1502,7 @@ func (a *App) viewerInfoPanel(it *Item, th *ui.Theme) {
 				infoMetric("大小", (MediaSvc{}).FormatSize(it.Size))
 			}
 		})
-		ui.Divider()
+		components.Divider()
 
 		ui.ScrollView().Style(s.Grow(1)).Scrollbars(true).Children(func() {
 			ui.Column().Style(s.Gap(11)).Children(func() {
@@ -1530,7 +1533,7 @@ func (a *App) viewerInfoPanel(it *Item, th *ui.Theme) {
 			})
 		})
 
-		ui.Divider()
+		components.Divider()
 		ui.Row().Style(s.Gap(6)).Children(func() {
 			// "定位" needs a file on disk. An archive entry and a file on a
 			// share are both virtual paths with nothing for Explorer to
@@ -1666,17 +1669,18 @@ func infoDetailRow(key, value string) {
 // resolve against the app's light theme, which makes their labels nearly
 // invisible on a #141416 panel; these colors come from the viewer palette.
 func viewerInfoAction(th *ui.Theme, label string, icon func() *ui.SVG, primary bool, onClick func()) ui.Element {
-	b := ui.ButtonBase().Label(label).Style(s.Radius(7), s.Height(30), s.Padding(0, 8))
-	bg, hover, pressed := th.Surface, th.SurfaceHover, th.SurfacePressed
-	fg, border := th.Text, th.Border.Alpha(.65)
+	b := ui.ButtonBase().Label(label).Style(s.Radius(8), s.Height(30), s.Padding(0, 8))
+	bg, hover, pressed := th.Text.Alpha(.065), th.Text.Alpha(.11), th.Text.Alpha(.16)
+	fg, border := th.Text, th.Text.Alpha(.14)
 	if primary {
-		bg, hover, pressed = th.Text, th.Text.Alpha(.88), th.Text.Alpha(.78)
-		fg, border = th.Background, th.Text
+		bg, hover, pressed = th.Accent.Alpha(.82), th.Accent.Alpha(.91), th.Accent.Alpha(.96)
+		fg, border = th.AccentText, th.Accent.Alpha(.50)
 	}
 	b.Style(
 		s.Background(bg), s.TextColor(fg), s.BorderWidth(1), s.BorderColor(border),
 		s.Hover(s.Background(hover)),
 		s.Pressed(s.Background(pressed)),
+		s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 0, Color: components.GlassInsetHighlight(), Inset: true}),
 	)
 	b.Children(func() {
 		ui.Row().Style(s.Gap(5), s.Align(s.Center)).Children(func() {

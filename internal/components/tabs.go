@@ -85,16 +85,13 @@ func Tabs(selected *int, variant TabsVariant, labels ...string) TabsParts {
 		)
 		switch variant {
 		case TabsSegmented:
-			// The chosen segment is a small frosted thumb. On light glass a
-			// white fill separates it from the tinted track; on dark glass a
-			// light text-alpha fill does the same without turning the thumb
-			// into an opaque dark slab over bright thumbnails.
-			thumb := s.Background(s.Palette.Surface.Alpha(.86))
-			if t.Dark {
-				thumb = s.Background(s.Palette.Text.Alpha(.13))
-			}
+			// The chosen segment is a small frosted thumb on the tinted track.
+			// Light mode uses a translucent surface; dark mode a light text tint,
+			// so the thumb stays a highlight instead of an opaque dark slab over
+			// bright thumbnails. A LightDark pair follows live theme switches.
 			choice.Style(s.Checked(
-				thumb, s.TextColor(s.Palette.Text), s.FontWeight(s.Semibold),
+				s.Background(s.LightDark(s.Palette.Surface.Alpha(.86), s.Palette.Text.Alpha(.13))),
+				s.TextColor(s.Palette.Text), s.FontWeight(s.Semibold),
 				s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: s.RGBA(0, 0, 0, .10)}),
 			))
 		case TabsHighlight:

@@ -62,7 +62,7 @@ func NumberInput(value *float64, lo, hi, step float64, options ...NumberInputOpt
 		set(sig.Peek() + delta)
 	}
 
-	bg, _, _, border := GlassControlColors()
+	bg, hover, _, border := GlassControlColors()
 	stepBg := s.Transparent
 	stepHover := s.LightDark(s.Palette.Text.Alpha(.06), s.Palette.Text.Alpha(.10))
 	stepPressed := s.LightDark(s.Palette.Text.Alpha(.10), s.Palette.Text.Alpha(.16))
@@ -71,8 +71,9 @@ func NumberInput(value *float64, lo, hi, step float64, options ...NumberInputOpt
 		s.Padding(t.Space(0.5)), s.Gap(0), s.Align(s.Center),
 		s.Radius(t.Space(1.5)), s.Background(bg),
 		s.BorderWidth(1), s.BorderColor(border),
-		s.Hover(s.BorderColor(s.Palette.BorderStrong)),
-		s.FocusWithin(s.BorderColor(s.Palette.Accent)),
+		s.Hover(s.BorderColor(s.LightDark(s.Palette.Border.Alpha(.75), s.Palette.Text.Alpha(.22)))),
+		s.FocusWithin(s.Background(hover), s.BorderColor(s.Palette.Accent)),
+		s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 0, Color: GlassInsetHighlight(), Inset: true}),
 	).Role(ui.RoleGroup)
 
 	ctrl := &NumberInputControl{}

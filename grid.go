@@ -467,9 +467,13 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 		// card face; images/videos sit directly on the gallery canvas so the
 		// eye reads the picture, not a white rectangle around it.
 		imageTile := it.Kind == "image" || it.Kind == "video"
-		cardFace := th.Surface
-		cardBorder := s.Color{}
-		borderWidth := float32(0)
+		// Non-photo tiles are translucent glass panels over the ambient gallery
+		// canvas: a tinted face with an inset preview and a hairline edge, so
+		// folders, archives and file placeholders read as the same material as
+		// the floating bars.
+		cardFace := th.Surface.Alpha(.72)
+		cardBorder := th.Border.Alpha(.65)
+		borderWidth := float32(1)
 		if selected {
 			cardBorder = th.Accent.Alpha(.92)
 			borderWidth = 2
@@ -478,7 +482,7 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			if imageTile {
 				p.Shadow(imgR, 14, 0, 4, 16, 0, s.RGBA(0, 0, 0, .13))
 			} else {
-				cardFace = th.SurfaceHover
+				cardFace = th.SurfaceHover.Alpha(.86)
 				p.Shadow(card, 10, 0, 3, 10, 0, s.RGBA(0, 0, 0, .10))
 			}
 			if !selected {
@@ -495,9 +499,9 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			// one outer surface, one inset preview, and the caption underneath.
 			// The old card border made it read as a card inside a card; the inset
 			// preview is what gives the folder its file-like weight.
-			inner := th.SurfaceHover
+			inner := th.SurfaceHover.Alpha(.78)
 			if i == hover {
-				inner = th.Surface
+				inner = th.Surface.Alpha(.78)
 			}
 			p.Fill(imgR, inner, tileRadius)
 			side := float32(44)
@@ -513,7 +517,7 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 					p.Image(bmp, imgR, ui.Cover)
 				})
 			} else {
-				p.Fill(imgR, th.SurfaceHover, thumbnailRadius)
+				p.Fill(imgR, th.SurfaceHover.Alpha(.78), thumbnailRadius)
 				icon := lucide.Image()
 				if it.Kind == "video" {
 					icon = lucide.Film()
@@ -537,9 +541,9 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			// label says what the icon alone may not — a generic document
 			// shape could be anything — while the card's caption underneath
 			// carries the name.
-			inner := th.SurfaceHover
+			inner := th.SurfaceHover.Alpha(.78)
 			if i == hover {
-				inner = th.Surface
+				inner = th.Surface.Alpha(.78)
 			}
 			p.Fill(imgR, inner, tileRadius)
 			side := float32(44)
@@ -549,7 +553,7 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 			text := shapeInterfaceText(p, label, 10.5, 500, 0)
 			p.Text(text, imgR.X+(imgR.W-text.Width)/2, iconY+side+4, th.TextMuted.Alpha(.9))
 		} else {
-			p.Fill(imgR, th.SurfaceHover, tileRadius)
+			p.Fill(imgR, th.SurfaceHover.Alpha(.72), tileRadius)
 			ext := strings.TrimPrefix(strings.ToUpper(filepath.Ext(it.Name)), ".")
 			if ext == "" {
 				ext = "文件"
@@ -616,7 +620,7 @@ func (a *App) drawGrid(p *ui.Painter, r ui.Rect, layout gridLayout, th *ui.Theme
 				badgeBase = imgR
 			}
 			badge := ui.Rect{X: badgeBase.X + badgeBase.W - 28, Y: badgeBase.Y + 8, W: 22, H: 22}
-			p.Fill(badge, th.Accent, 10)
+			p.Fill(badge, th.Accent.Alpha(.88), 10)
 			p.Icon(lucide.Check(), ui.Rect{X: badge.X + 6, Y: badge.Y + 6, W: 10, H: 10}, s.RGBA(255, 255, 255, 255))
 		}
 	}

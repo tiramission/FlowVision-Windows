@@ -71,9 +71,12 @@ func (a *App) sideButtonSetting() {
 }
 
 func (a *App) sideDirectionRow(title string, icon *ui.SVG, prefix string, th *ui.Theme) {
-	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(7), s.Background(th.Background.Alpha(.55)), s.BorderWidth(1), s.BorderColor(th.Border.Alpha(.55))).Children(func() {
+	wellBg, wellBorder := components.GlassWellColors()
+	iconBg := s.LightDark(th.Accent.Alpha(.10), th.Accent.Alpha(.16))
+	iconBorder := s.LightDark(th.Accent.Alpha(.18), th.Accent.Alpha(.24))
+	ui.Column().Style(s.Width(s.Fill), s.Padding(8, 10), s.Radius(10), s.Gap(7), s.Background(wellBg), s.BorderWidth(1), s.BorderColor(wellBorder)).Children(func() {
 		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.Box().Style(s.Width(26), s.Height(26), s.Radius(7), s.Background(th.Accent.Alpha(.1)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Box().Style(s.Width(26), s.Height(26), s.Radius(7), s.Background(iconBg), s.BorderWidth(1), s.BorderColor(iconBorder), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				components.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(th.Accent))
 			})
 			components.Text(title).FontSize(11.5).FontWeight(600).SingleLine()
@@ -110,10 +113,16 @@ func (a *App) draftBinding(target string) SideBinding {
 
 func (a *App) sideBindingField(title, role, target string, binding SideBinding, th *ui.Theme) {
 	capturing := a.bindingCapture == target
-	box := ui.Box().Key("side-binding-"+target).Style(s.Width(176), s.Height(30), s.Padding(4, 9), s.Radius(7), s.Background(th.SurfaceHover.Alpha(.7)), s.BorderWidth(1), s.BorderColor(th.Border.Alpha(.7))).
-		Focusable().TabStop(false)
+	wellBg, wellBorder := components.GlassWellColors()
+	box := ui.Box().Key("side-binding-"+target).Style(
+		s.Width(176), s.Height(30), s.Padding(4, 9), s.Radius(7),
+		s.Background(wellBg), s.BorderWidth(1), s.BorderColor(wellBorder),
+		s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 0, Color: components.GlassInsetHighlight(), Inset: true}),
+	).Focusable().TabStop(false)
 	if capturing {
-		box.Style(s.BorderColor(th.Accent.Alpha(.7)), s.Background(th.Accent.Alpha(.08)))
+		captureBg := s.LightDark(th.Accent.Alpha(.10), th.Accent.Alpha(.16))
+		captureBorder := s.LightDark(th.Accent.Alpha(.65), th.Accent.Alpha(.55))
+		box.Style(s.BorderColor(captureBorder), s.Background(captureBg))
 		box.AutoFocus()
 	}
 	box.OnClick(func() {

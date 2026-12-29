@@ -41,8 +41,14 @@ func drawProgressBar(p *ui.Painter, r ui.Rect, value float64) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
+	th := p.Theme()
 	rad := r.H / 2
-	p.Fill(r, s.Palette.Border, rad)
+	text := th.Resolve(s.Palette.Text)
+	track := text.Alpha(.08)
+	if th.Dark {
+		track = text.Alpha(.11)
+	}
+	p.Fill(r, track, rad)
 	x, w := r.X, r.W*float32(value)
 	if value < 0 {
 		phase := progressPhase(p)
@@ -50,7 +56,11 @@ func drawProgressBar(p *ui.Painter, r ui.Rect, value float64) {
 		x = r.X + (r.W-w)*float32((1-math.Cos(phase*2*math.Pi))/2)
 	}
 	if w > 0 {
-		p.Clip(r, rad, func() { p.Fill(ui.Rect{X: x, Y: r.Y, W: w, H: r.H}, s.Palette.Accent, rad) })
+		fill := th.Resolve(s.Palette.Accent).Alpha(.90)
+		if th.Dark {
+			fill = th.Resolve(s.Palette.Accent).Alpha(.84)
+		}
+		p.Clip(r, rad, func() { p.Fill(ui.Rect{X: x, Y: r.Y, W: w, H: r.H}, fill, rad) })
 	}
 }
 
@@ -66,12 +76,17 @@ func ProgressRing(value float64) Control {
 		if d <= 0 {
 			return
 		}
-		width := min(t.Space(0.75), d/4)
+		th := p.Theme()
+		width := min(th.Space(0.75), d/4)
 		radius := (d - width) / 2
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		var track ui.Path
 		track.Circle(cx, cy, radius)
-		p.StrokePath(&track, width, s.Palette.Border)
+		trackColor := th.Resolve(s.Palette.Text).Alpha(.08)
+		if th.Dark {
+			trackColor = th.Resolve(s.Palette.Text).Alpha(.12)
+		}
+		p.StrokePath(&track, width, trackColor)
 		start, sweep := -math.Pi/2, value*2*math.Pi
 		if value < 0 {
 			start += progressPhase(p) * 2 * math.Pi
@@ -86,7 +101,7 @@ func ProgressRing(value float64) Control {
 		} else {
 			progressArc(&fill, cx, cy, radius, start, sweep)
 		}
-		p.StrokePath(&fill, width, s.Palette.Accent)
+		p.StrokePath(&fill, width, th.Resolve(s.Palette.Accent).Alpha(.90))
 	})
 	return C(e)
 }

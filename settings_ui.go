@@ -684,11 +684,15 @@ func (a *App) sortSetting() {
 }
 
 func (a *App) settingsSlider(value *float64, lo, hi, step float64, label, unit string) {
-	readoutBorder := s.LightDark(s.Palette.Border.Alpha(.5), s.Palette.Text.Alpha(.12))
+	wellBg, wellBorder := components.GlassWellColors()
 	ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 		components.Slider(value, lo, hi, components.SliderOptions{Step: step}).Label(label).
 			Grow(1).MinWidth(0)
-		ui.Box().Style(s.Width(58), s.MinHeight(24), s.Radius(7), s.Background(s.Palette.Text.Alpha(.045)), s.BorderWidth(1), s.BorderColor(readoutBorder), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Box().Style(
+			s.Width(58), s.MinHeight(24), s.Radius(7),
+			s.Background(wellBg), s.BorderWidth(1), s.BorderColor(wellBorder),
+			s.Align(s.Center), s.Justify(s.Center),
+		).Children(func() {
 			components.Text(a.memo(func() string {
 				return fmt.Sprintf("%d %s", int(math.Round(*value)), unit)
 			})).FontSize(11).FontWeight(500).TextColor(s.Palette.TextMuted)

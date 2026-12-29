@@ -128,6 +128,13 @@ func applyThemePreferences(t *ui.Theme) {
 	if s := p.TextScale; s > 0 && s != 1 {
 		t.FontSize *= s
 	}
+	// Glass scrollbars: the resting thumb keeps the palette's translucent ink
+	// (and high-contrast boost), hover thickens it, and an active drag takes a
+	// clear accent tint so the grab target reads at a glance.
+	t.ScrollbarStyle = ui.ScrollbarStyle{
+		Hover:  t.Scrollbar.Alpha(1.5),
+		Active: t.Accent.Alpha(.68),
+	}
 }
 
 // shapeInterfaceText uses the window's current font and text system. Draw the

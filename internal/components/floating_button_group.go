@@ -46,11 +46,12 @@ func FloatingButtonGroup(label string, variant FloatingButtonGroupVariant, orien
 	c := ui.Current()
 	t := c.Theme()
 	g := &FloatingButtonGroupControl{}
-	bg, border := s.Palette.Surface, s.Palette.Border
+	bg, _, _, border := GlassControlColors()
 	radius := t.Space(2.5)
 	var shadow s.Attr
 	switch variant {
 	case FloatingButtonGroupRaised:
+		bg = s.LightDark(s.Palette.Surface.Alpha(.78), s.Palette.Text.Alpha(.11))
 		shadow = s.Shadow(s.BoxShadow{X: 0, Y: t.Space(.5), Blur: t.Space(2), Spread: 0, Color: s.RGBA(0, 0, 0, .16)})
 	case FloatingButtonGroupGlass:
 		bg, border = s.Transparent, s.Transparent
@@ -67,7 +68,7 @@ func FloatingButtonGroup(label string, variant FloatingButtonGroupVariant, orien
 	bar.Children(func() {
 		for _, it := range items {
 			if it.Separator {
-				ui.Box().Style(s.Width(1), s.Height(t.Space(4)), s.Margin(0, t.Space(.5)), s.Background(s.Palette.Border))
+				ui.Box().Style(s.Width(1), s.Height(t.Space(4)), s.Margin(0, t.Space(.5)), s.Background(GlassHairline()))
 				continue
 			}
 			it := it

@@ -316,14 +316,21 @@ func (a *App) fontPickerRow(ch fontChoice) {
 		row := ui.ButtonBase().Label(ch.Name).Style(
 			s.Grow(1), s.MinWidth(0), s.MinHeight(46), s.Padding(6, 8), s.Radius(8),
 			s.Align(s.Center), s.Justify(s.Start), s.Gap(10),
-			s.Background(func() s.Color {
+			s.BorderWidth(1),
+			s.BorderColor(func() s.Color {
 				if selected.Get() {
-					return s.Palette.Selection
+					return s.LightDark(s.Palette.Accent.Alpha(.24), s.Palette.Accent.Alpha(.30))
 				}
 				return s.Color{}
 			}),
-			s.Hover(s.Background(s.Palette.Text.Alpha(.05))),
-			s.Focused(s.Background(s.Palette.Text.Alpha(.05))),
+			s.Background(func() s.Color {
+				if selected.Get() {
+					return s.LightDark(s.Palette.Accent.Alpha(.11), s.Palette.Accent.Alpha(.17))
+				}
+				return s.Color{}
+			}),
+			s.Hover(s.Background(s.LightDark(s.Palette.Text.Alpha(.045), s.Palette.Text.Alpha(.07)))),
+			s.Focused(s.Background(s.LightDark(s.Palette.Text.Alpha(.045), s.Palette.Text.Alpha(.07)))),
 			s.TextColor(s.Palette.Text),
 		)
 		row.Children(func() {

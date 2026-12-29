@@ -32,7 +32,7 @@ func (a *App) view() {
 	// colors resolve against the live theme, so viewer swaps stay in sync.
 	c.SetTooltipStyle(s.Of(
 		s.Radius(8), s.Padding(5, 9),
-		s.Background(s.LightDark(s.Palette.Surface.Alpha(.94), s.Palette.Surface.Alpha(.92))),
+		s.Background(s.LightDark(s.Palette.Surface.Alpha(.84), s.Palette.Surface.Alpha(.82))),
 		s.BorderWidth(1), s.BorderColor(s.LightDark(s.Palette.Border.Alpha(.65), s.Palette.Text.Alpha(.14))),
 		s.TextColor(s.Palette.Text),
 		s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: s.RGBA(0, 0, 0, .18)}),
@@ -304,7 +304,7 @@ func (a *App) titleBar() {
 		ui.Show(a.memo(func() bool { return !a.sidebar }), func() {
 			brand := ui.Row().Style(s.Height(titleBarHeight), s.Gap(9), s.Padding(0, 6, 0, 0), s.Align(s.Center)).DragWindow()
 			brand.Children(func() { a.brandContent() })
-			ui.Box().Style(s.Width(1), s.Height(22), s.Background(s.Palette.Border.Alpha(.65)), s.Margin(0, 4))
+			ui.Box().Style(s.Width(1), s.Height(22), s.Background(components.GlassHairline()), s.Margin(0, 4))
 			components.IconButton(lucide.PanelLeftOpen(), "展开侧栏 (Ctrl+B)", components.IconButtonPlain).
 				OnClick(a.toggleSidebar)
 		})
@@ -1253,14 +1253,13 @@ func (a *App) tabRow(t tabItem) {
 	box := ui.Row().Key(t.ID).Focusable().Style(s.Height(34), s.Gap(7), s.Padding(0, 10), s.PaddingEnd(6), s.Radius(9), s.Align(s.Center))
 	box.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.045))))
 	if t.Active {
-		// The active tab is a frosted thumb on the glass title bar: a white
-		// translucent fill in light mode, a light text tint in dark mode so it
-		// stays a highlight instead of an opaque dark block over media.
-		bg, border := s.Palette.Surface.Alpha(.74), s.Palette.Border.Alpha(.58)
-		if ui.Current().Theme().Dark {
-			bg, border = s.Palette.Text.Alpha(.10), s.Palette.Text.Alpha(.13)
-		}
-		box.Style(s.Background(bg), s.BorderWidth(1), s.BorderColor(border))
+		// The active tab is a frosted thumb on the glass title bar: a LightDark
+		// pair follows a live theme switch instead of freezing the branch.
+		box.Style(
+			s.Background(s.LightDark(s.Palette.Surface.Alpha(.74), s.Palette.Text.Alpha(.10))),
+			s.BorderWidth(1),
+			s.BorderColor(s.LightDark(s.Palette.Border.Alpha(.58), s.Palette.Text.Alpha(.13))),
+		)
 	}
 	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if t.Active {
@@ -1391,7 +1390,7 @@ func (a *App) toolbarFor(c *ui.Context, tab *Tab) {
 
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(32), s.Align(s.Center), s.Gap(4),
 			s.Padding(0, 4), s.Radius(10), s.Background(paneTint(.62, .52)),
-			s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55)), s.Overflow(s.Clip)).Children(func() {
+			s.BorderWidth(1), s.BorderColor(components.GlassHairline()), s.Overflow(s.Clip)).Children(func() {
 			ui.Show(searchVisible, func() {
 				a.toolbarSearch(tab)
 			}, func() {

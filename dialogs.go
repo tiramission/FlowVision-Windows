@@ -10,8 +10,10 @@ import (
 )
 
 func dialogHeader[V ui.StringValue](icon *ui.SVG, title string, subtitle V) {
+	bg := s.LightDark(s.Palette.Accent.Alpha(.10), s.Palette.Accent.Alpha(.17))
+	border := s.LightDark(s.Palette.Accent.Alpha(.20), s.Palette.Accent.Alpha(.28))
 	ui.Row().Style(s.Gap(11)).Children(func() {
-		ui.Box().Style(s.Width(34), s.Height(34), s.Radius(10), s.Background(s.Palette.Accent.Alpha(.13)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Box().Style(s.Width(34), s.Height(34), s.Radius(10), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			components.Icon(icon).Style(s.Width(18), s.Height(18), s.TextColor(s.Palette.Accent))
 		})
 		ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
@@ -120,7 +122,11 @@ func (a *App) deleteModal() {
 				}
 				del := components.Button(label, components.ButtonPrimary)
 				if a.confirmPermanent {
-					del.Style(s.Background(s.Palette.Danger), s.TextColor(s.Palette.AccentText))
+					bg, hover, pressed, border := components.GlassDangerColors()
+					del.Style(
+						s.Background(bg), s.TextColor(s.Palette.AccentText), s.BorderColor(border),
+						s.Hover(s.Background(hover)), s.Pressed(s.Background(pressed)),
+					)
 				}
 				del.OnClick(func() {
 					a.later(a.doDelete)
@@ -170,7 +176,9 @@ func (a *App) aboutModal() {
 	components.DialogSignal(sig, nil, func(panel ui.Element) {
 		ui.Column().Style(s.Width(450), s.Gap(11)).Children(func() {
 			ui.Row().Style(s.Gap(12)).Children(func() {
-				ui.Box().Style(s.Width(42), s.Height(42), s.Radius(12), s.Background(s.Palette.Accent.Alpha(.13)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				bg := s.LightDark(s.Palette.Accent.Alpha(.10), s.Palette.Accent.Alpha(.17))
+				border := s.LightDark(s.Palette.Accent.Alpha(.20), s.Palette.Accent.Alpha(.28))
+				ui.Box().Style(s.Width(42), s.Height(42), s.Radius(12), s.Background(bg), s.BorderWidth(1), s.BorderColor(border), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 					components.Icon(lucide.Aperture()).Style(s.Width(24), s.Height(24), s.TextColor(s.Palette.Accent))
 				})
 				ui.Column().Style(s.Grow(1)).Children(func() {
@@ -179,7 +187,7 @@ func (a *App) aboutModal() {
 				})
 				components.Badge("v"+appVersion(), components.BadgeOptions{Tone: components.BadgeAccent})
 			})
-			ui.Divider()
+			components.Divider()
 			components.Text("原项目：netdcy/FlowVision（macOS，Swift/AppKit）").FontSize(10.5).TextColor(s.Palette.TextMuted)
 			components.Text("Windows 重写：Go 后端与 MyGo 原生 ui 包；不使用 WebView2、HTML 或 JavaScript。").
 				FontSize(10.5).TextColor(s.Palette.TextMuted)

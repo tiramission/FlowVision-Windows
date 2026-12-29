@@ -156,7 +156,7 @@ func (a *App) helpModal() {
 					})
 				}
 			})
-			ui.Divider()
+			components.Divider()
 			ui.Box().Style(s.Width(s.Fill), s.Height(helpViewportHeight())).Children(func() {
 				ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					ui.DynamicOn(a.memo(func() struct {
@@ -181,11 +181,11 @@ func (a *App) helpModal() {
 					return a.helpFilter == helpFilterAll || a.helpFilter == helpFilterBrowse
 				}), func() {
 					ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0), s.Height(18), ui.GradientFill(ui.LinearGradient{From: s.Palette.
-						Background.Alpha(0), To: s.Palette.
-						Background.Alpha(.9), Angle: 180})).IgnoreInput(true)
+						Surface.Alpha(0), To: s.Palette.
+						Surface.Alpha(.84), Angle: 180})).IgnoreInput(true)
 				})
 			})
-			ui.Divider()
+			components.Divider()
 			ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
 				components.Icon(lucide.Info()).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
 				components.Text("侧键单击和长按可在 设置 → 控制 中分别配置；查看器沉浸在主窗口内，浮层只在鼠标到达上下边缘时出现。").
@@ -247,10 +247,12 @@ func (a *App) helpBody(filter int, narrow bool) {
 
 func (a *App) helpSectionCard(section helpSection) {
 	cardBg, cardBorder := components.GlassCardColors()
+	chipBg := s.LightDark(s.Palette.Accent.Alpha(.10), s.Palette.Accent.Alpha(.16))
+	chipBorder := s.LightDark(s.Palette.Accent.Alpha(.18), s.Palette.Accent.Alpha(.24))
 	ui.Column().Style(s.Width(s.Fill), s.Padding(13), s.Gap(9), s.Radius(12), s.Background(cardBg),
 		s.BorderWidth(1), s.BorderColor(cardBorder)).Children(func() {
 		ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
-			ui.Box().Style(s.Width(25), s.Height(25), s.Radius(7), s.Background(s.Palette.Accent.Alpha(.1)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Box().Style(s.Width(25), s.Height(25), s.Radius(7), s.Background(chipBg), s.BorderWidth(1), s.BorderColor(chipBorder), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				components.Icon(section.icon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
 			})
 			components.Text(section.title).FontSize(12.5).Bold()

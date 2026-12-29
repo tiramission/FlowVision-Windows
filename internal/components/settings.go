@@ -191,6 +191,8 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 	// otherwise the glass only survives as a thin ring around the panel.
 	sidebarTint, bodyTint := SettingsChromeColors()
 	cardBg, cardBorder := GlassCardColors()
+	wellBg, wellBorder := GlassWellColors()
+	hairline := GlassHairline()
 	search := func() {
 		TextBox(&state.Query, TextBoxOptions{LeadingIcon: lucide.Search()}).
 			Label(opts.SearchLabel).
@@ -229,7 +231,7 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 				}
 			})
 		})
-		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(s.Palette.Border.Alpha(.55)))
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(hairline))
 	}
 
 	// Navigation rows share one compact shape: rounded selected pill, a fixed
@@ -335,7 +337,7 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 				if item.Leading != nil {
 					ui.Box().Style(
 						s.Width(30), s.Height(30), s.NoShrink(true), s.Radius(8),
-						s.Background(s.Palette.Text.Alpha(.045)),
+						s.Background(wellBg), s.BorderWidth(1), s.BorderColor(wellBorder),
 						s.Align(s.Center), s.Justify(s.Center),
 					).Children(func() {
 						item.Leading()
@@ -422,7 +424,7 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 	return ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.Gap(0)).Children(func() {
 		if !opts.Narrow && !opts.HideSidebar {
 			buildSidebar()
-			ui.Box().Style(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(cardBorder))
+			ui.Box().Style(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(hairline))
 		}
 		ui.Column().Style(
 			s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0),
@@ -480,7 +482,7 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 						ui.Row().Style(s.Width(s.Fill), s.MinWidth(0)).Children(search)
 					}
 				})
-				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(s.Palette.Border.Alpha(.55)))
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(hairline))
 			}
 
 			results := SearchSettings(categories, query)
