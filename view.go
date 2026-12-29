@@ -1323,7 +1323,7 @@ func (a *App) toolbarFor(c *ui.Context, tab *Tab) {
 			ui.Show(searchVisible, func() {
 				a.toolbarSearch(tab)
 			}, func() {
-				a.toolbarCrumbs(tab, compact)
+				a.toolbarCrumbs(c, tab)
 				a.toolbarStar(tab)
 			})
 		})
@@ -1352,53 +1352,128 @@ func (a *App) toolbarFor(c *ui.Context, tab *Tab) {
 	})
 }
 
-// toolbarCrumbs keeps the current folder visible. The immediate parent has a
-// direct link when there's room, and the remaining ancestors fit in a menu.
-func (a *App) toolbarCrumbs(tab *Tab, compact *ui.Memo[bool]) {
+const (
+	crumbGap           float32 = 4
+	crumbChevronWidth  float32 = 12
+	crumbLinkPadding   float32 = 10
+	crumbLinkMaxWidth  float32 = 108
+	crumbLinkFontSize  float32 = 12
+	crumbCurrentSize   float32 = 13
+	crumbLinkWeight            = 400
+	crumbCurrentWeight         = 600
+)
+
+// crumbLayout is the stable identity of one breadcrumb trial: the folder and
+// the first ancestor shown after the overflow menu.
+type crumbLayout struct {
+	path, name string
+	first      int
+}
+
+// toolbarCrumbs shows the path trail. Older ancestors fold into the
+// "上级路径" menu only when the address bar runs out of room for them; when
+// there is room, the whole path is shown as links instead of an ellipsis.
+func (a *App) toolbarCrumbs(c *ui.Context, tab *Tab) {
 	path := a.memo(func() string { return tab.Path })
-	ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(4)).
-		Role(ui.RoleNavigation).Label("当前位置").Tooltip(path).Children(func() {
-		ui.DynamicOn(a.memo(func() string { return path.Get() + "\x00" + tab.Name }).Get, func(string) {
-			crumbs, paths := breadcrumbItems(tab.Path, tab.Name)
-			if len(crumbs) < 2 {
-				components.Icon(lucide.FolderOpen()).Style(s.Width(16), s.Height(16), s.NoShrink(true),
-					s.Margin(0, 4), s.TextColor(s.Palette.TextMuted))
-			} else {
-				parent := len(crumbs) - 2
-				ui.Show(a.memo(func() bool { return compact.Get() || parent > 0 }), func() {
-					components.IconButton(lucide.Ellipsis(), "上级路径", components.IconButtonCompact).
-						Menu(func(m *ui.Menu) {
-							end := parent
-							if compact.Peek() {
-								end++
-							}
-							for i := range end {
-								target := paths[i]
-								m.Item(crumbs[i]).OnClick(func() { a.later(func() { a.goTo(target, true) }) })
-							}
-						})
-				})
-				ui.Show(a.memo(func() bool { return !compact.Get() }), func() {
-					ui.ButtonBase().Role(ui.RoleLink).Label(crumbs[parent]).Tooltip(paths[parent]).
-						Style(s.Height(24), s.MinWidth(0), s.MaxWidth(108), s.Padding(0, 5), s.Radius(4),
-							s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
-						OnClick(func() { a.later(func() { a.goTo(paths[parent], true) }) }).
-						Children(func() {
-							components.Text(crumbs[parent]).FontSize(12).TextColor(s.Palette.TextMuted).
-								SingleLine().MinWidth(0).Ellipsis("…")
-						})
-					components.Icon(lucide.ChevronRight()).Style(s.Width(12), s.Height(12), s.NoShrink(true),
-						s.TextColor(s.Palette.TextMuted))
-				})
+	nav := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(crumbGap)).
+		Role(ui.RoleNavigation).Label("当前位置").Tooltip(path)
+	width := nav.Size()
+	nav.Children(func() {
+		layout := a.memo(func() crumbLayout {
+			crumbs, _ := breadcrumbItems(tab.Path, tab.Name)
+			return crumbLayout{
+				path:  tab.Path,
+				name:  tab.Name,
+				first: crumbFirstVisible(c, crumbs, width.Get().Width),
 			}
-			name := tab.Name
-			if len(crumbs) != 0 {
-				name = crumbs[len(crumbs)-1]
-			}
-			components.Text(name).FontSize(13).FontWeight(600).Grow(1).MinWidth(0).
-				SingleLine().Ellipsis("…")
+		})
+		ui.DynamicOn(layout.Get, func(l crumbLayout) {
+			crumbs, paths := breadcrumbItems(l.path, l.name)
+			a.crumbTrail(crumbs, paths, l.name, l.first)
 		})
 	})
+}
+
+// crumbFirstVisible returns the index of the first ancestor that can be shown
+// directly without overflowing width. Earlier ancestors go into the menu; 0
+// means the whole trail fits.
+func crumbFirstVisible(c *ui.Context, crumbs []string, width float32) int {
+	n := len(crumbs)
+	if n < 2 || width <= 0 {
+		return 0
+	}
+	parent := n - 2
+	linkWidth := func(i int) float32 {
+		w := shapeCrumbText(c, crumbs[i], crumbLinkFontSize, crumbLinkWeight) + crumbLinkPadding
+		return min(w, crumbLinkMaxWidth)
+	}
+	current := shapeCrumbText(c, crumbs[n-1], crumbCurrentSize, crumbCurrentWeight)
+	menu := max(float32(20), c.Theme().Rem(1.25))
+	fits := func(start int) bool {
+		total := current
+		items := 1
+		if start > 0 {
+			total += menu
+			items++
+		}
+		for i := start; i <= parent; i++ {
+			total += linkWidth(i) + crumbChevronWidth
+			items += 2
+		}
+		total += crumbGap * float32(items-1)
+		return total <= width+0.5
+	}
+	for start := 0; start <= parent; start++ {
+		if fits(start) {
+			return start
+		}
+	}
+	return parent + 1
+}
+
+func shapeCrumbText(c *ui.Context, text string, size float32, weight int) float32 {
+	return c.ShapeText(text, s.Of(
+		s.FontSize(size), s.FontWeight(s.Weight(weight)), s.SingleLine(true),
+	), 0).Width
+}
+
+func (a *App) crumbTrail(crumbs, paths []string, fallbackName string, first int) {
+	name := fallbackName
+	if len(crumbs) != 0 {
+		name = crumbs[len(crumbs)-1]
+	}
+	if len(crumbs) < 2 {
+		components.Icon(lucide.FolderOpen()).Style(s.Width(16), s.Height(16), s.NoShrink(true),
+			s.Margin(0, 4), s.TextColor(s.Palette.TextMuted))
+	} else {
+		parent := len(crumbs) - 2
+		first = max(0, min(first, parent+1))
+		if first > 0 {
+			hidden := first
+			components.IconButton(lucide.Ellipsis(), "上级路径", components.IconButtonCompact).
+				Menu(func(m *ui.Menu) {
+					for i := range hidden {
+						target := paths[i]
+						m.Item(crumbs[i]).OnClick(func() { a.later(func() { a.goTo(target, true) }) })
+					}
+				})
+		}
+		for i := first; i <= parent; i++ {
+			label, target := crumbs[i], paths[i]
+			ui.ButtonBase().Role(ui.RoleLink).Label(label).Tooltip(target).
+				Style(s.Height(24), s.MinWidth(0), s.MaxWidth(crumbLinkMaxWidth), s.Padding(0, 5), s.Radius(4),
+					s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
+				OnClick(func() { a.later(func() { a.goTo(target, true) }) }).
+				Children(func() {
+					components.Text(label).FontSize(crumbLinkFontSize).TextColor(s.Palette.TextMuted).
+						SingleLine().MinWidth(0).Ellipsis("…")
+				})
+			components.Icon(lucide.ChevronRight()).Style(s.Width(crumbChevronWidth), s.Height(crumbChevronWidth), s.NoShrink(true),
+				s.TextColor(s.Palette.TextMuted))
+		}
+	}
+	components.Text(name).FontSize(crumbCurrentSize).FontWeight(crumbCurrentWeight).Grow(1).MinWidth(0).
+		SingleLine().Ellipsis("…")
 }
 
 func (a *App) toolbarStar(tab *Tab) {

@@ -22,6 +22,9 @@ func TestToolbarFitsLongPath(t *testing.T) {
 	defer tt.Close()
 	for _, width := range []float32{minW, 1080, 1305, 1500} {
 		tt.Resize(width, 600)
+		// The breadcrumb learns the address width after the resize frame lays
+		// it out, and folds or unfolds the trail on the next one.
+		tt.Frame()
 		address, ok := tt.AccessByRole(ui.RoleNavigation, "当前位置")
 		if !ok || address.Bounds.W < 120 {
 			t.Fatalf("width %.0f: address lost its space: %+v", width, address)
@@ -48,22 +51,42 @@ func TestToolbarFitsLongPath(t *testing.T) {
 				t.Fatalf("width %.0f: %s overlaps the address or more button: %+v", width, label, r)
 			}
 		}
-		if err := tt.Click("上级路径"); err != nil {
-			t.Fatalf("width %.0f: ancestors aren't reachable: %v", width, err)
+		// Each ancestor is either a direct link inside the address or listed in
+		// the overflow menu; a wide enough address drops the menu entirely.
+		ancestors := []string{"C:", "Users", "test", "AppData", "Local", "Temp", "very-long-parent-folder-name"}
+		direct := map[string]bool{}
+		for _, label := range ancestors {
+			if r, ok := tt.AccessByRole(ui.RoleLink, label); ok && r.Bounds.W > 0 &&
+				r.Bounds.X >= address.Bounds.X && r.Bounds.X+r.Bounds.W <= address.Bounds.X+address.Bounds.W {
+				direct[label] = true
+			}
 		}
-		menu := tt.Menu()
-		if !slices.Contains(menu, "Temp") {
-			t.Fatalf("width %.0f: ancestor missing from the menu: %v", width, menu)
+		var menu []string
+		if _, hasMenu := tt.Find("上级路径"); hasMenu {
+			if err := tt.Click("上级路径"); err != nil {
+				t.Fatalf("width %.0f: ancestors aren't reachable: %v", width, err)
+			}
+			menu = tt.Menu()
+			tt.CloseMenu()
+		}
+		for _, label := range ancestors {
+			if !direct[label] && !slices.Contains(menu, label) {
+				t.Fatalf("width %.0f: ancestor %q is neither a direct link nor in the menu: direct=%v menu=%v",
+					width, label, direct, menu)
+			}
+			if direct[label] && slices.Contains(menu, label) {
+				t.Fatalf("width %.0f: ancestor %q is both a direct link and hidden in the menu", width, label)
+			}
 		}
 		const parent = "very-long-parent-folder-name"
 		if width == minW {
-			if !slices.Contains(menu, parent) {
-				t.Fatalf("compact menu doesn't include the immediate parent: %v", menu)
+			if direct[parent] || !slices.Contains(menu, parent) {
+				t.Fatalf("width %.0f: compact menu doesn't include the immediate parent: direct=%v menu=%v",
+					width, direct[parent], menu)
 			}
-		} else if _, ok := tt.AccessByRole(ui.RoleLink, parent); !ok {
+		} else if !direct[parent] {
 			t.Fatalf("width %.0f: direct link to the immediate parent is missing", width)
 		}
-		tt.CloseMenu()
 		if err := tt.Click("搜索 (Ctrl+F)"); err != nil {
 			t.Fatal(err)
 		}
@@ -79,5 +102,50 @@ func TestToolbarFitsLongPath(t *testing.T) {
 			t.Fatal(err)
 		}
 		tt.Frame()
+	}
+}
+
+// A path that fits in the address bar shows every ancestor as a link; it must
+// not collapse some of them behind "…" just because there are more than two
+// segments.
+func TestWideBreadcrumbShowsFullPathWithoutOverflowMenu(t *testing.T) {
+	a := newViewTestApp()
+	tab := a.tab()
+	tab.Path = `C:\Users\test\Pictures\视图\视频`
+	tab.Name = "视频"
+	tt := ui.NewTester(a.view, 1280, 800)
+	defer tt.Close()
+	// The first frame lays out the address width; the trail follows on the next.
+	tt.Frame()
+	address, ok := tt.AccessByRole(ui.RoleNavigation, "当前位置")
+	if !ok || address.Bounds.W < 300 {
+		t.Fatalf("address is too narrow for the test: %+v", address)
+	}
+	if _, ok := tt.Find("上级路径"); ok {
+		t.Fatalf("a path that fits still shows the overflow menu: %q", tt.Texts())
+	}
+	ancestors := []string{"C:", "Users", "test", "Pictures", "视图"}
+	lastRight := address.Bounds.X
+	for _, label := range ancestors {
+		r, ok := tt.AccessByRole(ui.RoleLink, label)
+		if !ok || r.Bounds.W <= 0 {
+			t.Fatalf("ancestor %q is not a direct link: %+v", label, r)
+		}
+		if r.Bounds.X < lastRight || r.Bounds.X < address.Bounds.X || r.Bounds.X+r.Bounds.W > address.Bounds.X+address.Bounds.W {
+			t.Fatalf("ancestor %q is misplaced or clipped: %+v in %+v", label, r.Bounds, address.Bounds)
+		}
+		lastRight = r.Bounds.X + r.Bounds.W
+	}
+	currentFound := false
+	for _, node := range tt.AccessAll() {
+		if node.Name == "视频" && node.Bounds.W > 0 &&
+			node.Bounds.X >= lastRight && node.Bounds.X+node.Bounds.W <= address.Bounds.X+address.Bounds.W &&
+			node.Bounds.Y >= address.Bounds.Y && node.Bounds.Y+node.Bounds.H <= address.Bounds.Y+address.Bounds.H {
+			currentFound = true
+			break
+		}
+	}
+	if !currentFound {
+		t.Fatalf("current folder is not shown after the ancestors: %q", tt.Texts())
 	}
 }
