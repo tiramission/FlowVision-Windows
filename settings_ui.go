@@ -331,7 +331,7 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 							Build: func() {
 								ui.Row().Style(s.Gap(8)).Children(func() {
 									components.NumberInput(&a.draftPreload, 0, 8, 1).
-										Label("前后各预加载（张）").Width(180)
+										Label("前后各预加载（张）").Width(140)
 									components.Text("张").FontSize(10.5).TextColor(s.Palette.TextMuted)
 									ui.Spacer()
 									components.Text("2560 预览 · 默认 2 张").FontSize(10).TextColor(s.Palette.TextMuted)
@@ -430,8 +430,9 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 										components.SwitchOptions{HideLabel: true, Compact: true})
 									components.Text("超过").FontSize(11).TextColor(s.Palette.TextMuted)
 									components.NumberInput(&a.draftPrefetchMax, 0, 10000, 50).
-										Label("超过多少张不再补载").Width(150).
-										Disabled(!a.draft.ThumbPrefetch)
+										Label("超过多少张不再补载").
+										DisabledWhen(func() bool { return !components.BindBool(&a.draft.ThumbPrefetch).Get() }).
+										Width(140)
 									components.Text("张不补载").FontSize(11).TextColor(s.Palette.TextMuted)
 									ui.Spacer()
 									components.Text(a.memo(a.prefetchMaxHint)).FontSize(10.5).
@@ -456,7 +457,7 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 								ui.Column().Style(s.Width(340), s.Gap(6)).Children(func() {
 									ui.Row().Style(s.Gap(8)).Children(func() {
 										components.NumberInput(&a.draftCacheLimit, 200, 20000, 100).
-											Label("缓存上限（MB）").Width(150)
+											Label("缓存上限（MB）").Width(140)
 										components.Text("MB").FontSize(10.5).TextColor(s.Palette.TextMuted)
 										ui.Spacer()
 										components.Text(a.memo(func() string {

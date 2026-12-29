@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"testing"
@@ -135,4 +136,50 @@ func TestSidebarTreeScanUpdatesEmptyBranch(t *testing.T) {
 	if !ok || root.Expandable || root.Expanded || !tt.HasText("没有子文件夹") {
 		t.Fatalf("scan should show an empty folder without a disclosure arrow: %+v", root)
 	}
+}
+
+// TestSidebarSelectedFolderRowHasRoundedCorners guards the tree row's chosen
+// background: TreeBase paints it on the row, so it must be rounded like the
+// other sidebar items. The pixel just inside the row's top-left corner has to
+// keep showing the sidebar behind it while the fill still reaches the top edge
+// a few pixels in.
+func TestSidebarSelectedFolderRowHasRoundedCorners(t *testing.T) {
+	a := newViewTestApp()
+	a.sidebar = true
+	a.sidebarWidth = defaultSettings().SidebarWidth
+	parent := t.TempDir()
+	other := filepath.Join(parent, "Travel")
+	selected := filepath.Join(parent, "Selected")
+	a.treeLoaded[parent] = true
+	a.treeKids[parent] = []TreeEntry{
+		{Name: "Travel", Path: other},
+		{Name: "Selected", Path: selected},
+	}
+	a.tab().Path, a.tab().Name = selected, "Selected"
+
+	tt := ui.NewTester(a.view, 640, 480)
+	defer tt.Close()
+	refreshFrame(a, tt)
+	row, ok := tt.AccessByRole(ui.RoleTreeItem, "Selected")
+	if !ok || !row.Selected {
+		t.Fatalf("selected tree row = %+v ok=%v", row, ok)
+	}
+	img := tt.Image()
+	x0, y0 := int(row.Bounds.X), int(row.Bounds.Y)
+	h := int(row.Bounds.H)
+	bg := img.RGBAAt(x0+1, y0-2)
+	corner := img.RGBAAt(x0+1, y0+1)
+	topEdge := img.RGBAAt(x0+8, y0+2)
+	inside := img.RGBAAt(x0+8, y0+h/2)
+	if inside == bg || topEdge == bg {
+		t.Fatalf("selection fill missing: bg=%v topEdge=%v inside=%v", bg, topEdge, inside)
+	}
+	if dist2(corner, bg) >= dist2(corner, inside) {
+		t.Fatalf("top-left corner of selected row is square: corner=%v background=%v fill=%v", corner, bg, inside)
+	}
+}
+
+func dist2(a, b color.RGBA) int {
+	dr, dg, db := int(a.R)-int(b.R), int(a.G)-int(b.G), int(a.B)-int(b.B)
+	return dr*dr + dg*dg + db*db
 }

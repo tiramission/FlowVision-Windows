@@ -721,7 +721,12 @@ func (a *App) sidebarFolders() {
 	// offset to follow an item that changes position when a scan lands.
 	tree.KeepOffset(true)
 	tree.RowHeight(26).Style(s.Width(s.Fill), s.MinWidth(0), s.Overflow(s.Clip))
+	// TreeBase paints the chosen row across the whole row; round that face so
+	// it lines up with the other sidebar items instead of ending in square
+	// corners. RowStyle must come after SelectionColor, which restyles the
+	// rows from its own base style.
 	tree.SelectionColor(s.Palette.Selection)
+	tree.RowStyle(s.Radius(6))
 
 	set := ui.NewSet[string]()
 	tree.Expanded(set)
