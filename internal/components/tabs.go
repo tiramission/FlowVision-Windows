@@ -61,10 +61,12 @@ func Tabs(selected *int, variant TabsVariant, labels ...string) TabsParts {
 	list := ch.Element
 	switch variant {
 	case TabsSegmented:
+		// A quiet translucent track: it sits inside the glass toolbar, so an
+		// opaque theme background would cut a square hole in the capsule.
 		list.Style(
-			s.Padding(t.Space(.5)), s.Gap(t.Space(.5)), s.Radius(t.Space(1.5)),
-			s.Background(s.Palette.Background),
-			s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+			s.Padding(t.Space(.5)), s.Gap(t.Space(.5)), s.Radius(t.Space(2)),
+			s.Background(s.Palette.Text.Alpha(.05)),
+			s.BorderWidth(1), s.BorderColor(s.Palette.Text.Alpha(.08)),
 		)
 	case TabsHighlight:
 		list.Style(s.Gap(t.Space(.5)), s.Padding(t.Space(.5)), s.Radius(t.Space(1.5)))
@@ -72,16 +74,28 @@ func Tabs(selected *int, variant TabsVariant, labels ...string) TabsParts {
 	for i := range labels {
 		i := i
 		choice := ch.Choice(i)
+		radius := t.Space(1)
+		if variant == TabsSegmented {
+			radius = t.Space(1.25)
+		}
 		choice.Style(
-			s.Padding(t.Space(.75), t.Space(2.25)), s.Radius(t.Space(1)),
+			s.Padding(t.Space(.75), t.Space(2.25)), s.Radius(radius),
 			s.TextColor(s.Palette.TextMuted), s.FontSize(t.Rem(.85)),
 			s.Hover(s.TextColor(s.Palette.Text)),
 		)
 		switch variant {
 		case TabsSegmented:
+			// The chosen segment is a small frosted thumb. On light glass a
+			// white fill separates it from the tinted track; on dark glass a
+			// light text-alpha fill does the same without turning the thumb
+			// into an opaque dark slab over bright thumbnails.
+			thumb := s.Background(s.Palette.Surface.Alpha(.86))
+			if t.Dark {
+				thumb = s.Background(s.Palette.Text.Alpha(.13))
+			}
 			choice.Style(s.Checked(
-				s.Background(s.Palette.Surface), s.TextColor(s.Palette.Text), s.FontWeight(s.Semibold),
-				s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: s.RGBA(0, 0, 0, .12)}),
+				thumb, s.TextColor(s.Palette.Text), s.FontWeight(s.Semibold),
+				s.Shadow(s.BoxShadow{X: 0, Y: 1, Blur: 2, Spread: 0, Color: s.RGBA(0, 0, 0, .10)}),
 			))
 		case TabsHighlight:
 			choice.Style(s.Checked(

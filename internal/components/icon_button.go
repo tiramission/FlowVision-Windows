@@ -47,8 +47,8 @@ func IconButton(icon *ui.SVG, label string, style IconButtonStyle) ui.Element {
 			s.TextColor(s.Palette.TextMuted),
 			// Interactive looks are style attributes now: the engine swaps them
 			// in without running a binding or a paint callback.
-			s.Hover(s.Background(s.Palette.Text.Alpha(0.08))),
-			s.Pressed(s.Background(s.Palette.Text.Alpha(0.14))),
+			s.Hover(s.Background(s.Palette.Text.Alpha(0.08)), s.TextColor(s.Palette.Text)),
+			s.Pressed(s.Background(s.Palette.Text.Alpha(0.14)), s.TextColor(s.Palette.Text)),
 		).Label(label)
 		b.Children(func() {
 			Icon(icon).Style(s.Width(glyph), s.Height(glyph))

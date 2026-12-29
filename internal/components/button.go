@@ -56,20 +56,33 @@ func styleButton(b ui.Element, variant ButtonVariant, label string) ui.Element {
 	}
 	var bg, hover, pressed, fg, border s.Color
 	bg, hover, pressed, fg, border = s.Palette.Surface, s.Palette.SurfaceHover, s.Palette.SurfacePressed, s.Palette.Text, s.Palette.Border
-	radius := t.Space(1.5)
+	// Slightly rounder than the original 6 DIP control corner so buttons match
+	// the 16 DIP glass bars and the floating pills inside them.
+	radius := t.Space(2)
 	var shadow s.Color
 	switch variant {
 	case ButtonPrimary:
 		bg, hover, pressed, fg = s.Palette.Accent, s.Palette.AccentHover, s.Palette.AccentPressed, s.Palette.AccentText
 		border = bg
 	case ButtonSecondary:
-		bg, hover, pressed, fg, border = s.Palette.Surface, s.Palette.SurfaceHover, s.Palette.SurfacePressed, s.Palette.Text, s.Palette.Border
+		// Secondary buttons appear on solid settings cards and on glass
+		// dialogs/popovers alike. A translucent face plus text-tint hover reads
+		// as a frosted pill on glass and collapses to the old grey face on a
+		// solid card.
+		if t.Dark {
+			bg, hover, pressed = s.Palette.Text.Alpha(.065), s.Palette.Text.Alpha(.11), s.Palette.Text.Alpha(.16)
+			border = s.Palette.Text.Alpha(.14)
+		} else {
+			bg, hover, pressed = s.Palette.Surface.Alpha(.74), s.Palette.Text.Alpha(.06), s.Palette.Text.Alpha(.11)
+			border = s.Palette.Border
+		}
+		fg = s.Palette.Text
 	case ButtonOutline:
 		bg, border = s.Color{}, s.Palette.Border
-		hover, pressed = s.Palette.SurfaceHover, s.Palette.SurfacePressed
+		hover, pressed = s.Palette.Text.Alpha(.06), s.Palette.Text.Alpha(.10)
 	case ButtonGhost:
 		bg, border = s.Color{}, s.Color{}
-		hover, pressed = s.Palette.SurfaceHover, s.Palette.SurfacePressed
+		hover, pressed = s.Palette.Text.Alpha(.06), s.Palette.Text.Alpha(.10)
 	case ButtonToolbar:
 		bg, hover, pressed, shadow = toolbarFace(t)
 		fg, border, radius = s.Palette.Text, s.Palette.Border.Alpha(0.8), t.Space(20)

@@ -66,7 +66,10 @@ func Badge[V ui.StringValue](text V, options ...BadgeOptions) Control {
 	return C(b)
 }
 
-// badgeColors returns the background, text and border colors of a tone.
+// badgeColors returns the background, text and border colors of a tone. The
+// fills are translucent tints so a badge sits naturally on a glass status bar
+// as well as on a solid settings card: the pane underneath supplies the base
+// color instead of the badge painting an opaque chip.
 func badgeColors(t *ui.Theme, tone BadgeTone) (bg, fg, border s.Color) {
 	var tint s.Color
 	switch tone {
@@ -79,7 +82,7 @@ func badgeColors(t *ui.Theme, tone BadgeTone) (bg, fg, border s.Color) {
 	case BadgeDanger:
 		tint = t.Danger
 	default:
-		return t.Surface, t.Text, t.Border
+		return t.Text.Alpha(.045), t.Text, t.Text.Alpha(.12)
 	}
-	return t.Background.Mix(tint, .12), tint.Mix(t.Text, .3), t.Background.Mix(tint, .3)
+	return tint.Alpha(.13), tint.Mix(t.Text, .3), tint.Alpha(.28)
 }

@@ -293,7 +293,7 @@ func (a *App) titleBar() {
 		ui.Show(a.memo(func() bool { return !a.sidebar }), func() {
 			brand := ui.Row().Style(s.Height(titleBarHeight), s.Gap(9), s.Padding(0, 6, 0, 0), s.Align(s.Center)).DragWindow()
 			brand.Children(func() { a.brandContent() })
-			ui.Box().Style(s.Width(1), s.Height(22), s.Background(s.Palette.Border), s.Margin(0, 4))
+			ui.Box().Style(s.Width(1), s.Height(22), s.Background(s.Palette.Border.Alpha(.65)), s.Margin(0, 4))
 			components.IconButton(lucide.PanelLeftOpen(), "展开侧栏 (Ctrl+B)", components.IconButtonPlain).
 				OnClick(a.toggleSidebar)
 		})
@@ -323,7 +323,7 @@ func (a *App) windowControls() {
 			a.win.Maximize()
 		}
 	}
-	ui.Row().Style(s.Height(titleBarHeight), s.Gap(0)).Children(func() {
+	ui.Row().Style(s.Height(titleBarHeight), s.Gap(2), s.Align(s.Center)).Children(func() {
 		a.windowControl(lucide.Minus(), "最小化", false, false, minimize)
 		// Maximize and restore share one button; fullscreen is a separate mode,
 		// so it is not folded into maximize.
@@ -344,30 +344,33 @@ func (a *App) windowControls() {
 	})
 }
 
+// windowControl is one caption button. Inside the floating glass title bar
+// they are inset pills rather than full-height native strips: hover tints a
+// small rounded square, and close keeps the familiar red danger fill.
 func (a *App) windowControl(icon *ui.SVG, label string, danger, maximize bool, action func()) {
 	b := ui.ButtonBase().Label(label).Style(
-		s.Width(46), s.Height(titleBarHeight), s.Padding(0), s.Radius(0),
-		s.Background(s.Transparent),
-		s.Hover(s.Background(s.Palette.Text.Alpha(.08))),
-		s.Pressed(s.Background(s.Palette.Text.Alpha(.14))),
+		s.Width(38), s.Height(32), s.Padding(0), s.Radius(8),
+		s.Background(s.Transparent), s.TextColor(s.Palette.TextMuted),
+		s.Hover(s.Background(s.Palette.Text.Alpha(.08)), s.TextColor(s.Palette.Text)),
+		s.Pressed(s.Background(s.Palette.Text.Alpha(.14)), s.TextColor(s.Palette.Text)),
 	)
 	if danger {
 		b.Style(
 			s.Hover(s.Background(s.Palette.Danger), s.TextColor(s.RGB(255, 255, 255))),
-			s.Pressed(s.Background(s.RGB(196, 43, 28))),
+			s.Pressed(s.Background(s.RGB(196, 43, 28)), s.TextColor(s.RGB(255, 255, 255))),
 		)
 	}
 	b.Children(func() {
 		if maximize {
 			// One button draws the restore glyph while the window is maximized.
 			ui.Show(a.memo(func() bool { return a.maximized }), func() {
-				components.Icon(lucide.Copy()).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+				components.Icon(lucide.Copy()).Style(s.Width(14), s.Height(14))
 			}, func() {
-				components.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+				components.Icon(icon).Style(s.Width(14), s.Height(14))
 			})
 			return
 		}
-		components.Icon(icon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.TextMuted))
+		components.Icon(icon).Style(s.Width(14), s.Height(14))
 	})
 	if maximize {
 		b.MaximizeButton()
@@ -1233,12 +1236,16 @@ func (a *App) tabStrip() {
 // between tabs remakes only the two rows whose chosen state changed.
 func (a *App) tabRow(t tabItem) {
 	box := ui.Row().Key(t.ID).Focusable().Style(s.Height(34), s.Gap(7), s.Padding(0, 10), s.PaddingEnd(6), s.Radius(9), s.Align(s.Center))
-	box.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.035))))
+	box.Style(s.Hover(s.Background(s.Palette.Text.Alpha(.045))))
 	if t.Active {
-		box.Style(
-			s.Background(s.Palette.SurfaceHover.Alpha(.55)),
-			s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.62)),
-		)
+		// The active tab is a frosted thumb on the glass title bar: a white
+		// translucent fill in light mode, a light text tint in dark mode so it
+		// stays a highlight instead of an opaque dark block over media.
+		bg, border := s.Palette.Surface.Alpha(.74), s.Palette.Border.Alpha(.58)
+		if ui.Current().Theme().Dark {
+			bg, border = s.Palette.Text.Alpha(.10), s.Palette.Text.Alpha(.13)
+		}
+		box.Style(s.Background(bg), s.BorderWidth(1), s.BorderColor(border))
 	}
 	box.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if t.Active {
@@ -1368,8 +1375,8 @@ func (a *App) toolbarFor(c *ui.Context, tab *Tab) {
 		})
 
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(32), s.Align(s.Center), s.Gap(4),
-			s.Padding(0, 4), s.Radius(8), s.Background(s.Palette.Surface.Alpha(.72)),
-			s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.62)), s.Overflow(s.Clip)).Children(func() {
+			s.Padding(0, 4), s.Radius(10), s.Background(paneTint(.62, .52)),
+			s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.55)), s.Overflow(s.Clip)).Children(func() {
 			ui.Show(searchVisible, func() {
 				a.toolbarSearch(tab)
 			}, func() {
@@ -1511,8 +1518,8 @@ func (a *App) crumbTrail(crumbs, paths []string, fallbackName string, first int)
 		for i := first; i <= parent; i++ {
 			label, target := crumbs[i], paths[i]
 			ui.ButtonBase().Role(ui.RoleLink).Label(label).Tooltip(target).
-				Style(s.Height(24), s.MinWidth(0), s.MaxWidth(crumbLinkMaxWidth), s.Padding(0, 5), s.Radius(4),
-					s.Align(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).
+				Style(s.Height(24), s.MinWidth(0), s.MaxWidth(crumbLinkMaxWidth), s.Padding(0, 5), s.Radius(5),
+					s.Align(s.Center), s.Hover(s.Background(s.Palette.Text.Alpha(.06)))).
 				OnClick(func() { a.later(func() { a.goTo(target, true) }) }).
 				Children(func() {
 					components.Text(label).FontSize(crumbLinkFontSize).TextColor(s.Palette.TextMuted).
@@ -1632,7 +1639,7 @@ func (a *App) toolbarFilter(tab *Tab) {
 // Choosing the field that is already sorted flips it, the way a column header
 // does in a file list; choosing another switches to it, ascending.
 func (a *App) toolbarSort(tab *Tab, compact *ui.Memo[bool]) {
-	sortSel := components.Select(&tab.Sort)
+	sortSel := components.Select(&tab.Sort).Glass()
 	sortSel.Trigger.Style(s.Width(a.memo(func() float32 {
 		if compact.Get() {
 			return 92

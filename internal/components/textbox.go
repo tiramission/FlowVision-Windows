@@ -24,10 +24,17 @@ func TextBox(value *string, options TextBoxOptions) *TextBoxControl {
 	t := c.Theme()
 	sig := BindString(value)
 	box := &TextBoxControl{field: value, sig: sig}
+	// Inputs sit on glass dialogs, glass popovers and solid settings cards.
+	// A translucent frosted face keeps the pane underneath visible on glass;
+	// over a solid white card it collapses to the same white field as before.
+	bg, border := s.Palette.Surface.Alpha(.68), s.Palette.Border.Alpha(.78)
+	if t.Dark {
+		bg, border = s.Palette.Text.Alpha(.06), s.Palette.Text.Alpha(.13)
+	}
 	box.Element = ui.Row().Style(
 		s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(t.Space(1.5)),
 		s.Padding(t.Space(1), t.Space(2.5)), s.Radius(t.Space(1.5)),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
 	)
 	box.Element.Children(func() {
 		if options.LeadingIcon != nil {

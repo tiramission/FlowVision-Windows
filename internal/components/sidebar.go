@@ -61,8 +61,11 @@ func SidebarItemWithLeading(label string, selected bool, leading func(size float
 		s.Padding(0, t.Space(2)), s.Radius(t.Space(1.5)),
 		s.Align(s.Center), s.Justify(s.Start), s.Gap(t.Space(2)),
 		s.Background(s.Transparent), s.TextColor(s.Palette.Text),
-		s.Hover(s.Background(s.Palette.SurfaceHover)),
-		s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		// The sidebar is a glass pane in the experimental shell, so hover and
+		// press faces are translucent text tints rather than opaque surfaces:
+		// the backdrop and the tinted glass stay visible underneath.
+		s.Hover(s.Background(s.Palette.Text.Alpha(.055))),
+		s.Pressed(s.Background(s.Palette.Text.Alpha(.10))),
 	)
 	if selected {
 		row.Style(s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent))

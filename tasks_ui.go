@@ -53,18 +53,24 @@ func (a *App) taskChip() {
 	tone := func() s.Color { return chip.Get().Tone.color(c.Theme()) }
 	ui.Show(a.memo(func() bool { return !chip.Get().Actionable }), func() {
 		box := ui.Box().Style(s.Padding(3, 9), s.Radius(999), s.Align(s.Center), s.AlignSelf(s.Center),
-			s.Background(func() s.Color { return c.Theme().Text.Alpha(.04) }),
-			s.BorderWidth(1), s.BorderColor(func() s.Color { return c.Theme().Border.Alpha(.7) }))
+			s.Background(func() s.Color { return c.Theme().Text.Alpha(.045) }),
+			s.BorderWidth(1), s.BorderColor(func() s.Color { return c.Theme().Text.Alpha(.12) }))
 		box.Children(func() {
 			components.Text(label).FontSize(11).Style(s.TextColor(tone))
 		})
 		box.Tooltip(a.memo(func() string { return chip.Get().Tip }))
 	})
 	ui.Show(a.memo(func() bool { return chip.Get().Actionable }), func() {
+		// State attributes only accept constant colors, so resolve the current
+		// theme's text tint here; a theme switch rebinds this view.
+		text := c.Theme().Text
 		btn := ui.ButtonBase().Label(label).Focusable().Role(ui.RoleButton).
 			Style(s.Padding(3, 9), s.Radius(999), s.Align(s.Center), s.AlignSelf(s.Center),
-				s.Background(func() s.Color { return c.Theme().Text.Alpha(.05) }),
-				s.BorderWidth(1), s.BorderColor(func() s.Color { return c.Theme().Border }))
+				s.Background(text.Alpha(.06)),
+				s.BorderWidth(1), s.BorderColor(text.Alpha(.16)),
+				s.Hover(s.Background(text.Alpha(.10))),
+				s.Pressed(s.Background(text.Alpha(.15))),
+			)
 		btn.Children(func() {
 			components.Text(label).FontSize(11).Style(s.TextColor(tone))
 		})
@@ -198,7 +204,7 @@ func (a *App) taskRows() []taskRow {
 func (a *App) buildTasksPanel(panel ui.Element) {
 	components.Text("后台任务").FontSize(11).TextColor(s.Palette.TextMuted)
 	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(0, 2, 6, 2), s.Background(s.Palette.
-		Border), s.NoShrink(true))
+		Border.Alpha(.55)), s.NoShrink(true))
 	ui.For(a.memoS(a.taskRows, slices.Equal), func(r taskRow) string { return r.ID }, func(r taskRow) {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(5), s.NoShrink(true)).Children(func() {
 			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {

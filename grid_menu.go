@@ -153,7 +153,7 @@ func (a *App) renderMenuRows(panel ui.Element, entries []gridMenuEntry, closeMen
 			// nothing has been separated yet.
 			if entry.label != "" && len(rows) > 0 {
 				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(4, 8, 2, 8), s.Background(s.Palette.
-					Border), s.NoShrink(true))
+					Border.Alpha(.55)), s.NoShrink(true))
 				components.Text(entry.label).FontSize(11).FontWeight(500).
 					TextColor(s.Palette.TextMuted).Padding(4, 8, 3, 8).
 					SingleLine().Ellipsis("…")
@@ -161,7 +161,7 @@ func (a *App) renderMenuRows(panel ui.Element, entries []gridMenuEntry, closeMen
 			}
 			if entry.label == "" && len(rows) > 0 {
 				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Margin(4, 8, 4, 8), s.Background(s.Palette.
-					Border), s.NoShrink(true))
+					Border.Alpha(.55)), s.NoShrink(true))
 			}
 			continue
 		}
@@ -170,8 +170,8 @@ func (a *App) renderMenuRows(panel ui.Element, entries []gridMenuEntry, closeMen
 				Text))
 		row.Role(ui.RoleMenuItem)
 		row.Style(
-			s.Hover(s.Background(s.Palette.Text.Alpha(.05))),
-			s.Focused(s.Background(s.Palette.Text.Alpha(.05))),
+			s.Hover(s.Background(s.Palette.Text.Alpha(.06))),
+			s.Focused(s.Background(s.Palette.Text.Alpha(.06))),
 		)
 		if entry.disabled {
 			row.Style(s.TextColor(s.Palette.TextMuted))

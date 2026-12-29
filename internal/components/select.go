@@ -4,6 +4,7 @@ import (
 	"sync"
 
 	"flowvision/internal/lucide"
+	"github.com/egoist/mygo/plugins/glass"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -51,18 +52,17 @@ type SelectParts[T comparable] struct {
 	th      *ui.Theme
 }
 
-// Popup shows the options while the select is open.
+// Popup shows the options while the select is open. The panel is real glass
+// like the other popovers, so a menu opened from the toolbar or a settings
+// dialog samples whatever is behind it instead of cutting out a solid slab.
 func (p *SelectParts[T]) Popup(build func(panel ui.Element)) {
 	t := p.theme()
 	p.sel.Popup(func(panel ui.Element) {
 		panel.Style(
 			s.Padding(t.Space(1)),
-			s.Radius(t.Radius*1.5),
-			s.Background(s.Palette.Background),
-			s.BorderWidth(1),
-			s.BorderColor(s.Palette.Border),
-			s.Shadow(s.BoxShadow{X: 0, Y: t.Space(1), Blur: t.Space(4), Spread: 0, Color: s.RGBA(0, 0, 0, 0.14)}),
-		)
+			s.Radius(t.Space(3)),
+			s.TextColor(s.Palette.Text),
+		).Material(glass.Glass{Tint: s.Palette.Surface.Alpha(.78)})
 		build(panel)
 	})
 }
@@ -73,9 +73,10 @@ func (p *SelectParts[T]) Item(value T) Control {
 	item := p.sel.Item(value)
 	item.Style(
 		s.Padding(t.Space(1.5), t.Space(2.5)),
-		s.Radius(t.Space(1)),
+		s.Radius(t.Space(1.25)),
 		s.TextColor(s.Palette.Text),
-		s.Hover(s.Background(s.Palette.SurfaceHover)),
+		s.Hover(s.Background(s.Palette.Text.Alpha(.06))),
+		s.Focused(s.Background(s.Palette.Text.Alpha(.06))),
 		s.Checked(s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent)),
 	)
 	// The select chooses the value and closes its popup on its own; this only
@@ -105,6 +106,31 @@ func Select[T comparable](selected *T) *SelectParts[T] {
 		s.Pressed(s.Background(s.Palette.SurfacePressed)),
 	)
 	return parts
+}
+
+// Glass gives the trigger a translucent face for use on a glass bar. Selects
+// on solid settings cards keep the default opaque field face.
+func (p *SelectParts[T]) Glass() *SelectParts[T] {
+	t := p.theme()
+	radius := t.Space(2)
+	if t.Dark {
+		p.Trigger = p.Trigger.Style(
+			s.Radius(radius),
+			s.Background(s.Palette.Text.Alpha(.08)),
+			s.BorderColor(s.Palette.Text.Alpha(.14)),
+			s.Hover(s.Background(s.Palette.Text.Alpha(.13))),
+			s.Pressed(s.Background(s.Palette.Text.Alpha(.18))),
+		)
+		return p
+	}
+	p.Trigger = p.Trigger.Style(
+		s.Radius(radius),
+		s.Background(s.Palette.Surface.Alpha(.62)),
+		s.BorderColor(s.Palette.Border.Alpha(.55)),
+		s.Hover(s.Background(s.Palette.Surface.Alpha(.82))),
+		s.Pressed(s.Background(s.Palette.Surface.Alpha(.92))),
+	)
+	return p
 }
 
 // Arrow appends the chevron after the trigger's content. Call it after the
