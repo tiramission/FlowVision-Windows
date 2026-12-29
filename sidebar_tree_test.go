@@ -44,7 +44,7 @@ func TestSidebarTreeNavigationAfterScrolling(t *testing.T) {
 	treeID := func() uint64 {
 		t.Helper()
 		var id uint64
-		for _, node := range tt.Access().Nodes {
+		for _, node := range tt.AccessAll() {
 			if node.Role != ui.RoleTree {
 				continue
 			}

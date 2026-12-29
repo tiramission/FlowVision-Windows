@@ -59,6 +59,11 @@
 
 发布步骤见 [`docs/发布流程.md`](docs/发布流程.md)。
 
+## MyGo skills
+
+- 使用 `go tool mygo install-skills` 管理 MyGo 的 agent skills，不要手工编辑或保留旧版复制出来的指南。
+- 只要 `go.mod` 里的 `github.com/egoist/mygo` 版本发生变化，就必须重新运行 `go tool mygo install-skills` 更新 skills，并把仓库跟踪的 `.agents/skills` 变更与 MyGo 升级放在同一次提交。
+
 ## 代码约定
 
 ### 构建与测试
