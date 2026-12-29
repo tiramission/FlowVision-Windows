@@ -211,11 +211,7 @@ func sameGridLayout(x, y gridLayout) bool {
 func (a *App) gridView(tab *Tab) {
 	c := ui.Current()
 	width := a.memo(func() float32 {
-		w := c.Size().Get().Width
-		if a.sidebar {
-			w -= a.sidebarLayoutWidth(w)
-		}
-		w -= 32
+		w := a.workbenchWidth(c.Size().Get().Width) - 32
 		if w < 120 {
 			w = 120
 		}
@@ -223,14 +219,18 @@ func (a *App) gridView(tab *Tab) {
 	})
 	layout := a.gridLayoutFor(tab, width)
 
-	scroll := ui.ScrollView().Key("media-grid-scroll").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(16), s.Gap(0)).TrackScroll(tab.Scroll)
+	// The scroll viewport spans the whole workbench and clips at its edges:
+	// the top and bottom margins live on the grid box, inside the scrollable
+	// content. That keeps the first row clear of the floating chrome while
+	// letting later rows slide underneath the glass bars and show through.
+	scroll := ui.ScrollView().Key("media-grid-scroll").Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(0)).TrackScroll(tab.Scroll)
 	scroll.Children(func() {
-		// Keep the hit-test box at least as tall as the viewport so a
-		// secondary click below the last row still reaches the grid's context
-		// menu instead of falling through to the scroll surface.
+		// Keep the hit-test box at least as tall as the visible area between
+		// the chrome so a secondary click below the last row still reaches the
+		// grid's context menu instead of falling through to the scroll surface.
 		box := ui.Box().Key("media-grid").
-			Style(s.Height(func() float32 {
-				minH := c.Size().Get().Height - titleBarHeight - toolbarHeight - bottomBarHeight - 32
+			Style(s.Margin(gridTopInset, 16, gridBottomInset, 16), s.Height(func() float32 {
+				minH := c.Size().Get().Height - 2*shellInset - gridTopInset - gridBottomInset
 				if h := layout.Get().TotalH; h > minH {
 					return h
 				}

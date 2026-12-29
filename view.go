@@ -121,27 +121,27 @@ func (a *App) shell() {
 		a.tabScroll = ui.NewScrollState()
 	}
 	a.viewShortcuts()
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background)).Children(func() {
-		// The sidebar is a genuine left column, not a strip below the title
-		// bar. Its surface and hairline run the full height of the window,
-		// while the workbench owns the title bar, toolbar, content and status.
-		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
+		drawShellAmbient(p, r)
+	}).Children(func() {
+		// The shell is a glass composition on an ambient backdrop: the gallery
+		// canvas fills the workbench edge to edge, while the sidebar, title bar,
+		// toolbar and status bar float above it as frosted panes. The glass bars
+		// sample what scrolls beneath them (the media grid), which is what makes
+		// the material read as glass instead of a flat translucent fill.
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.Padding(shellInset), s.Gap(shellGap)).Children(func() {
 			ui.Show(a.memo(func() bool { return a.sidebar }), func() {
 				a.sidebarView()
 			})
 			ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill)).Children(func() {
+				// Content first: the floating chrome is painted after it and
+				// samples the grid through its material.
+				a.content()
 				a.titleBar()
 				a.toolbar()
-				a.content()
 				a.statusBar()
 			})
 		})
-		// Draw the shell's internal grid at one level. Letting each panel paint
-		// its own edge made the vertical sidebar rule change width where the
-		// header, navigation and footer met it, and put the footer/status
-		// dividers on two different y positions. These overlays join at exact
-		// coordinates and sit above every surface.
-		a.shellHairlines()
 	})
 	a.selectionBar()
 	a.gridMenuOverlay()
@@ -163,15 +163,89 @@ func (a *App) shell() {
 	a.runPending()
 }
 
-const titleBarHeight float32 = 48
+const (
+	titleBarHeight float32 = 48
+	// The browse toolbar is one floating command capsule under the tab strip.
+	// It replaces the previous two-row title/search stack and, together with
+	// the title bar, lets the media canvas run beneath the chrome.
+	toolbarHeight float32 = 48
+	// toolbarGap separates the title bar and toolbar capsules inside the
+	// workbench, so the ambient backdrop shows in the joint between them.
+	toolbarGap float32 = 8
+	// bottomBarHeight is shared by the sidebar footer and the workbench status
+	// capsule.
+	bottomBarHeight float32 = 40
+	// shellInset and shellGap frame the floating panes against the window
+	// edge and each other.
+	shellInset float32 = 8
+	shellGap   float32 = 8
+	// gridTopInset and gridBottomInset keep the first row of media below the
+	// chrome while still letting later rows scroll underneath the glass bars.
+	gridTopInset    = titleBarHeight + toolbarGap + toolbarHeight + 12
+	gridBottomInset = bottomBarHeight + 12
+)
 
-// The browse toolbar is one command row under the tab strip. It replaces the
-// previous two-row title/search stack, giving the media canvas more height.
-const toolbarHeight float32 = 52
+// workbenchLeft is the window x where the workbench column starts, and
+// workbenchWidth its width: the window less the shell frame, the sidebar
+// (when open) and the gaps between them.
+func (a *App) workbenchLeft(windowW float32) float32 {
+	if a.sidebar {
+		return shellInset + a.sidebarLayoutWidth(windowW) + shellGap
+	}
+	return shellInset
+}
 
-// The sidebar footer and the workbench status bar share one height so their
-// top hairlines form a single full-width line, not two steps.
-const bottomBarHeight float32 = 40
+func (a *App) workbenchWidth(windowW float32) float32 {
+	return max(windowW-a.workbenchLeft(windowW)-shellInset, 0)
+}
+
+// paneTint is the theme surface tint for a shell glass pane. Dark mode needs a
+// denser tint so white chrome text keeps its contrast when a bright photo
+// scrolls underneath; light mode can stay airier.
+func paneTint(darkAlpha, lightAlpha float32) s.Color {
+	alpha := lightAlpha
+	if ui.Current().Theme().Dark {
+		alpha = darkAlpha
+	}
+	return s.Palette.Surface.Alpha(alpha)
+}
+
+// drawShellAmbient paints the soft backdrop the glass panes sit on. The
+// palette is warm in light mode and cool in dark mode so the frosted panes
+// pick up a tint across the window instead of blurring a flat fill. Reduced
+// transparency and high contrast get the plain theme background, matching the
+// material fallback.
+func drawShellAmbient(p *ui.Painter, r ui.Rect) {
+	th := p.Theme()
+	prefs := p.Preferences()
+	if prefs.ReduceTransparency || prefs.HighContrast {
+		p.Fill(r, th.Background, 0)
+		return
+	}
+	glow := func(cx, cy, reach float32, c s.Color) {
+		p.FillRadialGradient(r, ui.RadialGradient{
+			Center: ui.Point{X: cx, Y: cy},
+			Radius: reach * max(r.W, r.H),
+			Stops: []ui.GradientStop{
+				{Color: c, At: 0},
+				{Color: c.Alpha(0), At: 1},
+			},
+		}, 0)
+	}
+	if th.Dark {
+		p.Fill(r, s.RGBA(17, 18, 22, 1), 0)
+		glow(.08, .04, .72, s.RGBA(52, 92, 126, .46))
+		glow(.94, .10, .68, s.RGBA(118, 58, 92, .34))
+		glow(.76, .97, .72, s.RGBA(28, 104, 88, .34))
+		glow(.36, .58, .52, s.RGBA(62, 58, 88, .24))
+		return
+	}
+	p.Fill(r, s.RGBA(244, 241, 236, 1), 0)
+	glow(.06, .02, .74, s.RGBA(255, 214, 164, .56))
+	glow(.95, .08, .70, s.RGBA(200, 224, 255, .50))
+	glow(.74, .98, .72, s.RGBA(230, 206, 250, .44))
+	glow(.36, .56, .56, s.RGBA(255, 236, 212, .40))
+}
 
 // On the minimum window the default 248 DIP sidebar would take over a quarter
 // of the width. Keep a deliberately narrow sidebar, but collapse the ordinary
@@ -190,31 +264,6 @@ func (a *App) sidebarLayoutWidth(windowW float32) float32 {
 	return w
 }
 
-// shellHairlines paints the frame's internal joints after all panels. A
-// 1 DIP line at the sidebar edge runs continuously through the brand header,
-// navigation, footer and status bar; the title-bar and bottom dividers run the
-// full width. Painting these here avoids child borders fighting over the same
-// corner pixels.
-func (a *App) shellHairlines() {
-	// Resolve the hairline against the panel surface once. Drawing a translucent
-	// rule twice at a T-junction darkened the joint by another alpha step; an
-	// opaque pre-blended color keeps every segment the same weight.
-	c := ui.Current()
-	hair := func() s.Color {
-		th := c.Theme()
-		return th.Border.Alpha(.55).Over(th.Surface)
-	}
-	winW := func() float32 { return c.Size().Get().Width }
-	winH := func() float32 { return c.Size().Get().Height }
-	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(titleBarHeight), s.Height(1), s.Background(hair)).PassThrough(true)
-	ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(func() float32 { return winH() - bottomBarHeight }), s.Height(1), s.Background(hair)).PassThrough(true)
-	ui.Show(a.memo(func() bool { return a.sidebar }), func() {
-		ui.Box().Style(s.Position(s.Absolute),
-			s.Left(func() float32 { return a.sidebarLayoutWidth(winW()) - 1 }),
-			s.Top(0), s.Width(1), s.Height(winH), s.Background(hair)).PassThrough(true)
-	})
-}
-
 // brandContent draws the app mark and wordmark. It is shared by the sidebar
 // header and the collapsed-sidebar title bar so the identity stays in the same
 // visual language in both layouts.
@@ -225,11 +274,8 @@ func (a *App) brandContent() {
 	components.Text("FlowVision").FontSize(13).FontWeight(600).SingleLine()
 }
 
-// brandHeader is the 48 DIP header at the top of the full-height sidebar. The
-// shared shell divider below it continues into the workbench title bar; its
-// right edge meets the sidebar's full-height vertical hairline.
 func (a *App) brandHeader() {
-	ui.Row().Style(s.Height(titleBarHeight), s.Width(s.Fill), s.Background(s.Palette.Surface), s.Padding(0, 0, 0, 16), s.Gap(9), s.Align(s.Center)).DragWindow().
+	ui.Row().Style(s.Height(titleBarHeight), s.Width(s.Fill), s.Padding(0, 0, 0, 16), s.Gap(9), s.Align(s.Center)).DragWindow().
 		Children(func() { a.brandContent() })
 }
 
@@ -237,8 +283,10 @@ func (a *App) brandHeader() {
 // in the sidebar header and this row starts at the sidebar's right hairline; with
 // the sidebar collapsed the brand returns here and the row spans the window.
 func (a *App) titleBar() {
-	bar := ui.Row().Style(s.Height(titleBarHeight), s.Width(s.Fill), s.Background(s.Palette.Surface), s.Gap(8), s.Align(s.Center)).DragWindow()
-	bar.Style(s.When(a.memo(func() bool { return !a.sidebar }), s.Padding(0, 0, 0, 12)))
+	bar := ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(0),
+		s.Height(titleBarHeight), s.Gap(8), s.Padding(0, 8), s.Align(s.Center),
+		s.Radius(16), s.Overflow(s.Clip)).DragWindow()
+	bar.Material(glass.Glass{Tint: paneTint(.68, .55), Clarity: .22})
 	bar.Children(func() {
 		// With the sidebar collapsed the brand returns here and the strip spans
 		// the window.
@@ -346,7 +394,8 @@ func (a *App) sidebarView() {
 	c := ui.Current()
 	side := ui.Column().Style(
 		s.Width(func() float32 { return a.sidebarLayoutWidth(c.Size().Get().Width) }),
-		s.Height(s.Fill), s.Background(s.Palette.Surface))
+		s.Height(s.Fill), s.Radius(18), s.Overflow(s.Clip))
+	side.Material(glass.Glass{Tint: paneTint(.50, .40), Clarity: .36})
 	side.Children(func() {
 		// The sidebar owns the app mark at the top of its full-height column.
 		// The workbench title bar starts to its right, so the tab row and its
@@ -440,7 +489,7 @@ func (a *App) sidebarView() {
 			})
 		})
 
-		ui.Row().Style(s.Height(bottomBarHeight), s.Padding(7, 8, 7, 8), s.Gap(2), s.Background(s.Palette.Surface)).
+		ui.Row().Style(s.Height(bottomBarHeight), s.Padding(7, 8, 7, 8), s.Gap(2)).
 			Children(func() {
 				components.IconButton(lucide.SlidersHorizontal(), "设置", components.IconButtonPlain).
 					OnClick(a.openSettings)
@@ -1145,9 +1194,6 @@ func (a *App) tabIndexByID(id int) int {
 
 func (a *App) tabStrip() {
 	strip := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(titleBarHeight), s.Align(s.Center))
-	// In the split layout the first tab card starts at the same inset as the
-	// content column, instead of floating away from the sidebar hairline.
-	strip.Style(s.When(a.memo(func() bool { return a.sidebar }), s.Padding(0, 0, 0, 16)))
 	strip.Children(func() {
 		ui.Box().Style(s.Grow(1), s.MinWidth(0), s.Height(titleBarHeight)).Children(func() {
 			ui.ScrollView().Style(s.Direction(s.Horizontal), s.Overflow(s.ScrollX), s.Width(s.Fill), s.Height(s.Fill)).Scrollbars(false).DragWindow().
@@ -1161,12 +1207,10 @@ func (a *App) tabStrip() {
 			// A clipped tab should fade into the title bar instead of ending in a
 			// hard cut when the tab strip scrolls.
 			ui.Show(func() bool { return a.tabScroll.X() > 1 }, func() {
-				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(36), s.Height(titleBarHeight), ui.GradientFill(ui.LinearGradient{From: s.Palette.
-					Surface, To: s.Transparent, Angle: 90})).PassThrough(true)
+				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(36), s.Height(titleBarHeight), ui.GradientFill(ui.LinearGradient{From: s.Palette.Surface.Alpha(.78), To: s.Transparent, Angle: 90})).PassThrough(true)
 			})
 			ui.Show(func() bool { return a.tabScroll.MaxX()-a.tabScroll.X() > 1 }, func() {
-				ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Width(36), s.Height(titleBarHeight), ui.GradientFill(ui.LinearGradient{From: s.Transparent, To: s.Palette.
-					Surface, Angle: 90})).PassThrough(true)
+				ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Width(36), s.Height(titleBarHeight), ui.GradientFill(ui.LinearGradient{From: s.Transparent, To: s.Palette.Surface.Alpha(.78), Angle: 90})).PassThrough(true)
 			})
 		})
 		// The native menu is keyboard-only once the app draws its own title
@@ -1293,7 +1337,7 @@ func filterIndexOf(filter string) int {
 func (a *App) toolbarFor(c *ui.Context, tab *Tab) {
 	compact := a.memo(func() bool {
 		width := c.Size().Get().Width
-		return width-a.sidebarLayoutWidth(width) < 760
+		return a.workbenchWidth(width) < 760
 	})
 	searchVisible := a.memo(func() bool {
 		return a.searchOpen || tab.Query != "" || a.focusSearch
@@ -1308,8 +1352,13 @@ func (a *App) toolbarFor(c *ui.Context, tab *Tab) {
 		}
 	})
 
-	ui.Row().Style(s.Height(toolbarHeight), s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 14), s.Gap(10), s.Align(s.Center),
-		s.Background(s.Palette.Background), s.BorderColor(s.Palette.Border.Alpha(.5)), s.BorderWidth(0, 0, 1, 0)).Children(func() {
+	toolbar := ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Top(titleBarHeight+toolbarGap),
+		s.Height(toolbarHeight), s.MinWidth(0), s.Padding(0, 8), s.Gap(10), s.Align(s.Center), s.Radius(16))
+	// A narrow workbench trims the capsule's padding and group gaps so the
+	// address bar keeps a usable width beside the fixed-size action buttons.
+	toolbar.Style(s.When(compact, s.Padding(0, 6), s.Gap(6)))
+	toolbar.Material(glass.Glass{Tint: paneTint(.66, .55), Clarity: .18})
+	toolbar.Children(func() {
 		ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Children(func() {
 			components.IconButton(lucide.ArrowLeft(), "返回", components.IconButtonPlain).
 				Disabled(a.memo(func() bool { return len(tab.History) == 0 })).
@@ -1319,8 +1368,8 @@ func (a *App) toolbarFor(c *ui.Context, tab *Tab) {
 		})
 
 		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(32), s.Align(s.Center), s.Gap(4),
-			s.Padding(0, 4), s.Radius(7), s.Background(s.Palette.Surface),
-			s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Overflow(s.Clip)).Children(func() {
+			s.Padding(0, 4), s.Radius(8), s.Background(s.Palette.Surface.Alpha(.72)),
+			s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.62)), s.Overflow(s.Clip)).Children(func() {
 			ui.Show(searchVisible, func() {
 				a.toolbarSearch(tab)
 			}, func() {
@@ -1935,12 +1984,9 @@ func (a *App) selectionBar() {
 	}), func() {
 		ui.Overlay(func() {
 			ui.Row().Style(s.Position(s.Absolute),
-				s.Left(func() float32 { return a.sidebarLayoutWidth(c.Size().Get().Width) }),
-				s.Width(func() float32 {
-					w := c.Size().Get().Width
-					return w - a.sidebarLayoutWidth(w)
-				}),
-				s.Bottom(bottomBarHeight+12), s.Height(52), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+				s.Left(func() float32 { return a.workbenchLeft(c.Size().Get().Width) }),
+				s.Width(func() float32 { return a.workbenchWidth(c.Size().Get().Width) }),
+				s.Bottom(bottomBarHeight+shellInset+12), s.Height(52), s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 				// The count and the actions are panes of one Liquid Glass
 				// container: close enough that their surfaces merge into one
 				// floating island while the gallery stays visible around it.
@@ -2083,61 +2129,63 @@ func (a *App) statusBarCounts() string {
 
 func (a *App) statusBar() {
 	ui.Show(a.memo(func() bool { return a.tab() != nil }), func() {
-		ui.Row().Style(s.Height(bottomBarHeight), s.Padding(0, 14), s.Gap(10), s.Align(s.Center), s.Background(s.Palette.Surface)).
-			Children(func() {
-				components.Text(a.memo(a.statusBarCount)).FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
-				components.Text(a.memo(a.statusBarCounts)).FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
-				ui.Show(a.memo(func() bool {
-					tab := a.tab()
-					return tab != nil && tab.Result.Truncated
-				}), func() {
-					components.Text("已截断").FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
-				})
-				ui.Spacer()
-				a.taskChip()
-				// The badge follows the tab's own answer, not just the global
-				// setting: inside an archive the override is what is on.
-				ui.Show(a.memo(func() bool {
-					tab := a.tab()
-					return tab != nil && tab.recursive(a.settings.Recursive)
-				}), func() {
-					components.Badge("递归", components.BadgeOptions{Tone: components.BadgeWarning}).
-						Style(s.AlignSelf(s.Center))
-				})
-				ui.Show(a.memo(func() bool { return a.settings.ShowHidden }), func() {
-					components.Badge("隐藏", components.BadgeOptions{Tone: components.BadgeNeutral}).
-						Style(s.AlignSelf(s.Center))
-				})
-				// The favorites folder is read-only for a different reason than
-				// a share, and the badge should say which.
-				ui.Show(a.memo(func() bool {
-					tab := a.tab()
-					return tab != nil && isFavoritesPath(tab.Path)
-				}), func() {
-					components.Badge("虚拟目录", components.BadgeOptions{Tone: components.BadgeNeutral}).
-						Style(s.AlignSelf(s.Center))
-				})
-				ui.Show(a.memo(func() bool {
-					tab := a.tab()
-					return tab != nil && !isFavoritesPath(tab.Path) && isArchivePath(tab.Path)
-				}), func() {
-					components.Badge("压缩包 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
-						Style(s.AlignSelf(s.Center))
-				})
-				ui.Show(a.memo(func() bool {
-					tab := a.tab()
-					return tab != nil && !isFavoritesPath(tab.Path) && !isArchivePath(tab.Path) && a.tabReadOnly()
-				}), func() {
-					components.Badge("网络 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
-						Style(s.AlignSelf(s.Center))
-				})
-				ui.Show(a.memo(func() bool { return a.statusNoticeText() != "" }), func() {
-					components.Text(a.memo(a.statusNoticeText)).FontSize(10.5).TextColor(s.Palette.Danger).
-						AlignSelf(s.Center).SingleLine().Ellipsis("…")
-				})
-				components.Text("F1 快捷键").FontSize(10).TextColor(s.Palette.TextMuted.Alpha(.88)).
-					AlignSelf(s.Center)
+		bar := ui.Row().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Bottom(0),
+			s.Height(bottomBarHeight), s.Padding(0, 14), s.Gap(10), s.Align(s.Center), s.Radius(14))
+		bar.Material(glass.Glass{Tint: paneTint(.64, .55), Clarity: .18})
+		bar.Children(func() {
+			components.Text(a.memo(a.statusBarCount)).FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
+			components.Text(a.memo(a.statusBarCounts)).FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
+			ui.Show(a.memo(func() bool {
+				tab := a.tab()
+				return tab != nil && tab.Result.Truncated
+			}), func() {
+				components.Text("已截断").FontSize(11).TextColor(s.Palette.TextMuted).AlignSelf(s.Center)
 			})
+			ui.Spacer()
+			a.taskChip()
+			// The badge follows the tab's own answer, not just the global
+			// setting: inside an archive the override is what is on.
+			ui.Show(a.memo(func() bool {
+				tab := a.tab()
+				return tab != nil && tab.recursive(a.settings.Recursive)
+			}), func() {
+				components.Badge("递归", components.BadgeOptions{Tone: components.BadgeWarning}).
+					Style(s.AlignSelf(s.Center))
+			})
+			ui.Show(a.memo(func() bool { return a.settings.ShowHidden }), func() {
+				components.Badge("隐藏", components.BadgeOptions{Tone: components.BadgeNeutral}).
+					Style(s.AlignSelf(s.Center))
+			})
+			// The favorites folder is read-only for a different reason than
+			// a share, and the badge should say which.
+			ui.Show(a.memo(func() bool {
+				tab := a.tab()
+				return tab != nil && isFavoritesPath(tab.Path)
+			}), func() {
+				components.Badge("虚拟目录", components.BadgeOptions{Tone: components.BadgeNeutral}).
+					Style(s.AlignSelf(s.Center))
+			})
+			ui.Show(a.memo(func() bool {
+				tab := a.tab()
+				return tab != nil && !isFavoritesPath(tab.Path) && isArchivePath(tab.Path)
+			}), func() {
+				components.Badge("压缩包 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
+					Style(s.AlignSelf(s.Center))
+			})
+			ui.Show(a.memo(func() bool {
+				tab := a.tab()
+				return tab != nil && !isFavoritesPath(tab.Path) && !isArchivePath(tab.Path) && a.tabReadOnly()
+			}), func() {
+				components.Badge("网络 · 只读", components.BadgeOptions{Tone: components.BadgeNeutral}).
+					Style(s.AlignSelf(s.Center))
+			})
+			ui.Show(a.memo(func() bool { return a.statusNoticeText() != "" }), func() {
+				components.Text(a.memo(a.statusNoticeText)).FontSize(10.5).TextColor(s.Palette.Danger).
+					AlignSelf(s.Center).SingleLine().Ellipsis("…")
+			})
+			components.Text("F1 快捷键").FontSize(10).TextColor(s.Palette.TextMuted.Alpha(.88)).
+				AlignSelf(s.Center)
+		})
 	})
 }
 

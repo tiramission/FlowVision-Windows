@@ -69,7 +69,7 @@ func (a *App) viewMenuOverlay() {
 			sz := c.Size().Peek()
 			windowW, windowH := sz.Width, sz.Height
 			x := min(max(a.viewMenu.x, 8), windowW-8)
-			y := min(max(a.viewMenu.y, titleBarHeight+toolbarHeight+4), windowH-bottomBarHeight-8)
+			y := min(max(a.viewMenu.y, shellInset+gridTopInset), windowH-shellInset-gridBottomInset)
 			anchor := ui.Box().Key("view-menu-anchor").
 				Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(1), s.Height(1)).PassThrough(true)
 			components.PopoverSignal(anchor, sig, func(panel ui.Element) {

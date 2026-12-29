@@ -113,7 +113,7 @@ func (a *App) gridMenuOverlay() {
 			sz := c.Size().Peek()
 			windowW, windowH := sz.Width, sz.Height
 			x := min(max(a.gridMenuX, 8), windowW-8)
-			y := min(max(a.gridMenuY, titleBarHeight+toolbarHeight+8), windowH-bottomBarHeight-8)
+			y := min(max(a.gridMenuY, shellInset+gridTopInset), windowH-shellInset-gridBottomInset)
 			anchor := ui.Box().Key("grid-menu-anchor").
 				Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(1), s.Height(1)).PassThrough(true)
 			components.PopoverSignal(anchor, sig, func(panel ui.Element) {

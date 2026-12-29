@@ -60,9 +60,9 @@ func (a *App) selectMenuOverlay() {
 			// Anchor inside the content area, not at the raw click: the popover
 			// clamps itself to the window, and a click near the sidebar edge used
 			// to lay the menu over the sidebar instead of over the photos.
-			left := a.sidebarLayoutWidth(windowW) + 24
+			left := a.workbenchLeft(windowW) + 16
 			x := min(max(a.gridMenuX, left), windowW-8)
-			y := min(max(a.gridMenuY, titleBarHeight+toolbarHeight+8), windowH-bottomBarHeight-8)
+			y := min(max(a.gridMenuY, shellInset+gridTopInset), windowH-shellInset-gridBottomInset)
 			anchor := ui.Box().Key("select-menu-anchor").
 				Style(s.Position(s.Absolute), s.Left(x), s.Top(y), s.Width(1), s.Height(1)).PassThrough(true)
 			components.PopoverSignal(anchor, sig, func(panel ui.Element) {
