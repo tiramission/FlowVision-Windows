@@ -213,6 +213,16 @@ func (a *App) installUpdate() {
 	}()
 }
 
+// dismissUpdate closes the update panel from one of its own buttons and stops
+// whatever the updater was doing. The dialog follows updateOpen through a bound
+// signal that only copies fields on refresh, so writing the field alone would
+// leave the panel visibly open and the update running.
+func (a *App) dismissUpdate() {
+	a.updateOpen = false
+	a.cancelUpdate()
+	a.refresh()
+}
+
 // cancelUpdate invalidates late callbacks and stops an in-flight download.
 func (a *App) cancelUpdate() {
 	a.updateGen++
@@ -346,10 +356,12 @@ func (a *App) updateVersionRow(th *ui.Theme) {
 				components.BadgeOptions{Tone: components.BadgeAccent})
 		})
 		ui.Spacer()
-		if !a.updateDate.IsZero() {
-			components.Text(a.updateDate.Local().Format("2006-01-02")).
+		// The dialog is built before the background check returns, so the date
+		// has to follow updateDate instead of being captured while it is zero.
+		ui.Show(a.memo(func() bool { return !a.updateDate.IsZero() }), func() {
+			components.Text(a.memo(func() string { return a.updateDate.Local().Format("2006-01-02") })).
 				FontSize(10).TextColor(th.Text.Alpha(.45))
-		}
+		})
 	})
 }
 
@@ -451,28 +463,28 @@ func (a *App) updateActions() {
 		switch a.updatePhase {
 		case UpdateChecking:
 			components.Button("取消", components.ButtonSecondary).
-				OnClick(func() { a.updateOpen = false })
+				OnClick(a.dismissUpdate)
 		case UpdateAvailable:
 			components.Button("稍后", components.ButtonSecondary).
-				OnClick(func() { a.updateOpen = false })
+				OnClick(a.dismissUpdate)
 			components.Button("下载并安装", components.ButtonPrimary).
 				OnClick(func() { a.later(a.installUpdate) })
 		case UpdateDownloading:
 			components.Button("取消下载", components.ButtonSecondary).
-				OnClick(func() { a.updateOpen = false })
+				OnClick(a.dismissUpdate)
 		case UpdateReady:
 			components.Button("稍后重启", components.ButtonSecondary).
-				OnClick(func() { a.updateOpen = false })
+				OnClick(a.dismissUpdate)
 			components.Button("立即重启", components.ButtonPrimary).
 				OnClick(func() { a.later(func() { mygo.App.Relaunch() }) })
 		case UpdateError:
 			components.Button("关闭", components.ButtonSecondary).
-				OnClick(func() { a.updateOpen = false })
+				OnClick(a.dismissUpdate)
 			components.Button("重试", components.ButtonPrimary).
 				OnClick(func() { a.later(func() { a.beginUpdateCheck(true) }) })
 		default:
 			components.Button("关闭", components.ButtonSecondary).
-				OnClick(func() { a.updateOpen = false })
+				OnClick(a.dismissUpdate)
 		}
 	})
 }

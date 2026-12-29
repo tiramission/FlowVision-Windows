@@ -43,6 +43,7 @@ func (a *App) commitRename() {
 	it := a.renameTarget
 	if it == nil {
 		a.renameOpen = false
+		a.refresh()
 		return
 	}
 	name := strings.TrimSpace(a.renameDraft)
@@ -90,6 +91,7 @@ func (a *App) commitNewFolder() {
 	t := a.tab()
 	if t == nil {
 		a.newFolderOpen = false
+		a.refresh()
 		return
 	}
 	_, err := (AppSvc{}).NewFolder(t.Path, a.newFolderDraft)
@@ -121,6 +123,7 @@ func (a *App) doDelete() {
 	t := a.tab()
 	if t == nil {
 		a.confirmDeleteOpen = false
+		a.refresh()
 		return
 	}
 	permanent := a.confirmPermanent
