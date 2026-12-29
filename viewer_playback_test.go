@@ -1,0 +1,145 @@
+package main
+
+import (
+	"image"
+	"image/color"
+	"image/gif"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// TestViewerImmersiveTopBarStaysClickable guards the paint order of the
+// floating header: it sits over the canvas, so it must be built after the
+// canvas or the opaque picture covers it.
+func TestViewerImmersiveTopBarStaysClickable(t *testing.T) {
+	a := newViewerGestureApp(t)
+	defer a.closeViewer()
+	a.viewer.ChromeVisible = true
+	tt := ui.NewTester(a.view, 900, 700)
+	tt.Frame()
+	r, ok := tt.Find("关闭查看器 (Esc)")
+	if !ok {
+		t.Fatal("immersive top bar was not built while ChromeVisible is true")
+	}
+	if r.Y < 0 || r.Y+r.H > 50 {
+		t.Fatalf("close button bounds %+v are outside the floating top bar", r)
+	}
+	if err := tt.Click("关闭查看器 (Esc)"); err != nil {
+		t.Fatalf("immersive top bar is covered by the canvas: %v", err)
+	}
+	tt.Frame()
+	if a.viewer.Open {
+		t.Fatal("close button in the immersive top bar did not close the viewer")
+	}
+}
+
+// testGIFPlayer builds a two-frame GIF decoder player used by viewer tests.
+func testGIFPlayer(t *testing.T) (*ui.VideoPlayer, []byte) {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "clip.gif")
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	palette := color.Palette{color.RGBA{20, 20, 20, 255}, color.RGBA{230, 80, 70, 255}}
+	frames := make([]*image.Paletted, 0, 2)
+	for _, c := range []color.Color{palette[0], palette[1]} {
+		frame := image.NewPaletted(image.Rect(0, 0, 2, 2), palette)
+		for i := range frame.Pix {
+			if c == palette[1] {
+				frame.Pix[i] = 1
+			}
+		}
+		frames = append(frames, frame)
+	}
+	if err := gif.EncodeAll(f, &gif.GIF{Image: frames, Delay: []int{10, 10}, LoopCount: 0}); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	decoder, err := ui.NewGIFDecoder(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	player, err := ui.NewVideoPlayer(decoder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return player, data
+}
+
+// TestViewerVideoAttachesPlayerArrivingAfterBuild guards the async video open:
+// the viewer is already on screen when Media Foundation finishes opening, so
+// the video surface must be mounted in its own reactive branch instead of only
+// being created when the viewer shape was first built.
+func TestViewerVideoAttachesPlayerArrivingAfterBuild(t *testing.T) {
+	a := newViewTestApp()
+	player, data := testGIFPlayer(t)
+	defer player.Close()
+	item := &Item{ID: "v", Name: "clip.gif", Kind: "video", Size: int64(len(data)), W: 2, H: 2}
+	tab := a.tab()
+	tab.All = []*Item{item}
+	tab.Items = tab.All
+	a.viewer = Viewer{
+		Open:          true,
+		Item:          item,
+		Index:         0,
+		Immersive:     true,
+		CursorVisible: true,
+		CursorUntil:   time.Now().Add(viewerCursorIdle),
+	}
+	defer a.closeViewer()
+	tt := ui.NewTester(a.view, 900, 700)
+	tt.Frame()
+	tt.Frame()
+	// Deliver the player the way loadViewerMedia's background open does.
+	a.settings.PlayVideo = true
+	a.viewer.Player = player
+	player.Play()
+	refreshFrame(a, tt)
+	tt.Advance(250 * time.Millisecond)
+	if pos := player.Position(); pos <= 0 {
+		t.Fatalf("video position = %v after the player arrived, want > 0 (no video surface attached)", pos)
+	}
+}
+
+// TestViewerCrossFolderLoadingSurvivesNilItem guards the windowed layout while
+// a cross-folder step has no item yet, and checks that a failed step reports
+// its error instead of staying on a generic loading message.
+func TestViewerCrossFolderLoadingSurvivesNilItem(t *testing.T) {
+	a := newViewTestApp()
+	a.viewer = Viewer{
+		Open:          true,
+		ShowInfo:      true,
+		CursorVisible: true,
+		StepBusy:      true,
+		StepTarget:    "相册",
+	}
+	defer a.closeViewer()
+	tt := ui.NewTester(a.view, 900, 700)
+	tt.Frame()
+	if !tt.HasText("正在打开 相册…") {
+		t.Fatal("missing cross-folder loading message")
+	}
+	a.viewer.StepBusy = false
+	a.viewer.StepTarget = ""
+	a.viewer.Err = "无法打开 相册"
+	refreshFrame(a, tt)
+	if !tt.HasText("无法打开 相册") {
+		t.Fatal("failed cross-folder step did not show its error")
+	}
+	if got := a.viewerLoadingMessage(); got != "无法打开 相册" {
+		t.Fatalf("viewerLoadingMessage() = %q", got)
+	}
+}

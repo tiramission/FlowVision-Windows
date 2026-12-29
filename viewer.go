@@ -381,37 +381,25 @@ func (a *App) viewerOverlay() {
 	})
 }
 
-// viewerChromeKey covers what decides the viewer's shape: which picture, which
-// mode, and whether the bars show. Values inside the bars (zoom, position,
-// quality readouts) are bound where they show instead, so stepping a picture
-// or zooming never remakes the whole viewer.
+// viewerChromeKey covers what decides the viewer's shape: which picture and
+// which mode. Values inside the bars (zoom, position, quality readouts), the
+// floating bars' visibility, the info panel and the video player are branches
+// of their own, so none of them remakes the canvas or its video surface.
 type viewerChromeKey struct {
-	ItemID         string
-	ItemNil        bool
-	StepBusy       bool
-	StepTarget     string
-	Immersive      bool
-	ChromeVisible  bool
-	ShowInfo       bool
-	Video          bool
-	Archive, Error bool
+	ItemID    string
+	ItemNil   bool
+	Immersive bool
 }
 
 func (a *App) viewerChrome(th *ui.Theme) {
 	key := a.memo(func() viewerChromeKey {
 		it := a.viewer.Item
-		k := viewerChromeKey{
-			StepBusy: a.viewer.StepBusy, StepTarget: a.viewer.StepTarget,
-			Immersive: a.viewerImmersive(), ChromeVisible: a.viewer.ChromeVisible,
-		}
+		k := viewerChromeKey{Immersive: a.viewerImmersive()}
 		if it == nil {
 			k.ItemNil = true
 			return k
 		}
 		k.ItemID = it.ID
-		k.Video = it.Kind == "video"
-		k.Archive = isArchivePath(it.Path)
-		k.Error = a.viewer.Err != ""
 		return k
 	})
 	ui.DynamicOn(key.Get, func(k viewerChromeKey) {
@@ -421,11 +409,13 @@ func (a *App) viewerChrome(th *ui.Theme) {
 		// bound, so a zoom, a step or a playing video never remakes them.
 		if k.Immersive {
 			// The viewer fills the host window. Its title and controls are
-			// transient overlays, never a Win32 fullscreen transition.
+			// transient overlays, never a Win32 fullscreen transition. They are
+			// built after the canvas so their absolute boxes paint above the
+			// opaque picture instead of being covered by it.
+			a.viewerCanvas(it, th)
 			ui.Show(a.memo(func() bool { return a.viewer.ChromeVisible }), func() {
 				a.viewerHeader(it, th, true)
 			})
-			a.viewerCanvas(it, th)
 			ui.Show(a.memo(func() bool { return a.viewer.ChromeVisible }), func() {
 				a.viewerFooter(it, th, true)
 			})
@@ -439,7 +429,9 @@ func (a *App) viewerChrome(th *ui.Theme) {
 				a.viewerCanvas(it, th)
 				// The panel appears beside the canvas without remaking either:
 				// it is a branch of its own, not part of the viewer's shape.
-				ui.Show(a.memo(func() bool { return a.viewer.ShowInfo }), func() {
+				// A cross-folder step has no item yet, so there is nothing to
+				// describe until the neighbour lands.
+				ui.Show(a.memo(func() bool { return a.viewer.ShowInfo && a.viewer.Item != nil }), func() {
 					a.viewerInfoPanel(a.viewer.Item, th)
 				})
 			})
@@ -463,9 +455,9 @@ func (a *App) viewerHeader(it *Item, th *ui.Theme, floating bool) {
 	bar.Children(func() {
 		if it == nil {
 			// A cross-folder step in flight: the header says what is opening
-			// instead of which picture is showing.
+			// instead of which picture is showing, or why the step failed.
 			components.Icon(lucide.FolderOpen()).Style(s.Width(15), s.Height(15), s.TextColor(th.TextMuted))
-			components.Text(a.memo(func() string { return "正在打开 " + a.viewer.StepTarget + "…" })).
+			components.Text(a.memo(a.viewerLoadingMessage)).
 				FontSize(13.5).FontWeight(600).SingleLine().Ellipsis("…")
 			return
 		}
@@ -662,7 +654,7 @@ func (a *App) viewerFooter(it *Item, th *ui.Theme, floating bool) {
 		bar.Style(s.Background(th.Surface), s.BorderWidth(1, 0, 0, 0), s.BorderColor(th.Border.Alpha(.55)))
 	}
 	bar.Children(func() {
-		ui.Show(a.memo(func() bool { return it.Kind == "video" }), func() {
+		ui.Show(a.memo(func() bool { return it != nil && it.Kind == "video" }), func() {
 			a.viewerVideoControls(it, th)
 		}, func() {
 			a.viewerImageControls(th)
@@ -1233,6 +1225,19 @@ func viewerCursorMoved(tracked bool, x0, y0, x, y int32) bool {
 	return tracked && (x != x0 || y != y0)
 }
 
+// viewerLoadingMessage is what the header and an empty canvas say while no
+// picture is loaded: a cross-folder step names its target, a failed step shows
+// why, and a plain wait stays generic.
+func (a *App) viewerLoadingMessage() string {
+	if a.viewer.Err != "" {
+		return a.viewer.Err
+	}
+	if a.viewer.StepTarget != "" {
+		return "正在打开 " + a.viewer.StepTarget + "…"
+	}
+	return "正在载入…"
+}
+
 func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 	c := ui.Current()
 	if it == nil {
@@ -1241,11 +1246,7 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 		ui.Box().Style(s.Grow(1), s.Height(s.Fill), s.Overflow(s.Clip)).Children(func() {
 			ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill)).Draw(func(p *ui.Painter, r ui.Rect) {
 				p.Fill(r, s.Palette.Background, 0)
-				msg := "正在载入…"
-				if a.viewer.StepTarget != "" {
-					msg = "正在打开 " + a.viewer.StepTarget + "…"
-				}
-				text := shapeInterfaceText(p, msg, 13, 400, r.W)
+				text := shapeInterfaceText(p, a.viewerLoadingMessage(), 13, 400, r.W)
 				p.Text(text, r.X+(r.W-text.Width)/2, r.Y+r.H/2, s.RGBA(230, 230, 235, 255))
 			})
 		})
@@ -1334,9 +1335,17 @@ func (a *App) viewerCanvas(it *Item, th *ui.Theme) {
 				})
 			}
 		})
-		if a.viewer.Player != nil {
-			ui.Video(a.viewer.Player).Fit(ui.Contain).Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill)).IgnoreInput(true)
-		}
+		// The player opens asynchronously after the viewer is already on
+		// screen. Attach it in a branch of its own when it arrives: creating
+		// the ui.Video element only in this build meant a player that arrived
+		// later never had a surface, so its frames never reached the window.
+		player := a.memo(func() *ui.VideoPlayer { return a.viewer.Player })
+		ui.DynamicOn(player.Get, func(p *ui.VideoPlayer) {
+			if p == nil || it.Kind != "video" {
+				return
+			}
+			ui.Video(p).Fit(ui.Contain).Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(s.Fill)).IgnoreInput(true)
+		})
 		if it.Kind == "video" {
 			// The video branch returns before the image canvas handler below.
 			// Without its own handler, moving over the video never woke the
