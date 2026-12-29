@@ -756,14 +756,7 @@ func (a *App) viewerVideoControls(p *ui.VideoPlayer, th *ui.Theme) {
 
 	rate := a.memo(func() float64 { return p.Rate() })
 	ui.DynamicOn(rate.Get, func(r float64) {
-		rateLabel := fmt.Sprintf("%g×", r)
-		if r == 1 {
-			rateLabel = "1×"
-		}
-		speed := components.Button(rateLabel, components.ButtonGhost).
-			Style(s.Width(44), s.Height(28), s.Padding(0, 6), s.Radius(7)).
-			Tooltip("播放速度")
-		speed.OnClick(func() {
+		viewerSpeedButton(viewerRateLabel(r), func() {
 			a.viewerCycleRate()
 		})
 	})
@@ -796,6 +789,26 @@ func (a *App) viewerVideoControls(p *ui.VideoPlayer, th *ui.Theme) {
 			a.refresh()
 		})
 	})
+}
+
+// viewerRateLabel formats the current playback rate for the footer button.
+func viewerRateLabel(r float64) string {
+	if r == 1 {
+		return "1×"
+	}
+	return fmt.Sprintf("%g×", r)
+}
+
+// viewerSpeedButton is the playback-rate control. Its minimum width fits the
+// longest rate label ("1.25×") with the shared button face and padding; a
+// wider interface font can grow it instead of cutting the label with an
+// ellipsis.
+func viewerSpeedButton(label string, onCycle func()) ui.Element {
+	speed := components.Button(label, components.ButtonGhost).
+		Style(s.MinWidth(56), s.Height(28), s.Padding(0, 8), s.Radius(7)).
+		Tooltip("播放速度")
+	speed.OnClick(onCycle)
+	return speed
 }
 
 func (a *App) viewerNavControls(it *Item, th *ui.Theme) {

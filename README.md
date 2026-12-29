@@ -3,6 +3,7 @@
 [![Release](https://img.shields.io/github/v/release/tiramission/FlowVision-Windows?label=release)](https://github.com/tiramission/FlowVision-Windows/releases/latest)
 [![License](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-lightgrey)](#下载与安装)
+[![Listed on Awesome MyGo](https://awesomemygo.dev/badge.svg)](https://awesomemygo.dev/apps/flowvision-for-windows)
 
 把本地图片和视频变成可浏览、可沉浸查看的瀑布流。
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -206,6 +207,41 @@ func TestViewerVideoControlsDrivePlayer(t *testing.T) {
 	refreshFrame(a, tt)
 	if player.Position() <= 0 {
 		t.Fatal("seek forward button did not move the video position")
+	}
+}
+
+// TestViewerSpeedButtonFitsEveryRate guards the footer's playback-rate button:
+// the button used to be a fixed 44 DIP wide, so 1.25× and 0.75× were cut to
+// "1.2…" with the interface font. Every rate label must stay whole.
+func TestViewerSpeedButtonFitsEveryRate(t *testing.T) {
+	family := useShippedFont(t)
+	for _, rate := range viewerRates {
+		label := viewerRateLabel(rate)
+		var cut ui.Reader[bool]
+		tt := ui.NewTester(func() {
+			theme := ui.DarkTheme()
+			theme.Font = family
+			ui.Current().SetTheme(theme)
+			ui.Box().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(8)).Children(func() {
+				button := viewerSpeedButton(label, func() {})
+				cut = button.Truncated()
+			})
+		}, 160, 60)
+		tt.Frame()
+		r, ok := tt.Find(label)
+		if !ok {
+			tt.Close()
+			t.Fatalf("speed button %q was not laid out", label)
+		}
+		if r.W < 56 {
+			tt.Close()
+			t.Fatalf("speed button %q is %.1f DIP wide, want at least 56", label, r.W)
+		}
+		if cut == nil || cut.Get() {
+			tt.Close()
+			t.Fatalf("speed button %q is cut with an ellipsis (bounds %+v)", label, r)
+		}
+		tt.Close()
 	}
 }
 
