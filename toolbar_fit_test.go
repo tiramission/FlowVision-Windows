@@ -66,8 +66,14 @@ func TestToolbarFitsLongPath(t *testing.T) {
 			if err := tt.Click("上级路径"); err != nil {
 				t.Fatalf("width %.0f: ancestors aren't reachable: %v", width, err)
 			}
-			menu = tt.Menu()
-			tt.CloseMenu()
+			tt.Frame()
+			for _, node := range tt.AccessAll() {
+				if node.Role == ui.RoleMenuItem {
+					menu = append(menu, node.Name)
+				}
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
 		}
 		for _, label := range ancestors {
 			if !direct[label] && !slices.Contains(menu, label) {

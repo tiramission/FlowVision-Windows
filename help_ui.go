@@ -135,6 +135,8 @@ func (a *App) helpModal() {
 		ui.Column().Style(s.Width(width), s.Gap(11)).Children(func() {
 			dialogHeader(lucide.Keyboard(), "快捷键与手势", a.memo(a.helpSubtitle))
 			ui.Row().Style(s.Gap(6), s.Wrap(true)).Children(func() {
+				selectedBg := s.LightDark(s.Palette.Text.Alpha(.065), s.Palette.Text.Alpha(.10))
+				selectedBorder := s.LightDark(s.Palette.Border.Alpha(.5), s.Palette.Text.Alpha(.14))
 				for _, f := range []struct {
 					label  string
 					filter int
@@ -147,7 +149,7 @@ func (a *App) helpModal() {
 					f := f
 					button := components.Button(f.label, components.ButtonGhost)
 					button.Style(s.When(a.memo(func() bool { return a.helpFilter == f.filter }),
-						s.Background(s.Palette.SurfaceHover), s.BorderColor(s.Palette.Border)))
+						s.Background(selectedBg), s.BorderWidth(1), s.BorderColor(selectedBorder)))
 					button.OnClick(func() {
 						a.helpFilter = f.filter
 						a.refresh()
@@ -244,9 +246,9 @@ func (a *App) helpBody(filter int, narrow bool) {
 }
 
 func (a *App) helpSectionCard(section helpSection) {
-	ui.Column().Style(s.Width(s.Fill), s.Padding(13), s.Gap(9), s.Radius(12), s.Background(s.Palette.
-		Surface), s.BorderWidth(1), s.BorderColor(s.Palette.
-		Border.Alpha(.7))).Children(func() {
+	cardBg, cardBorder := components.GlassCardColors()
+	ui.Column().Style(s.Width(s.Fill), s.Padding(13), s.Gap(9), s.Radius(12), s.Background(cardBg),
+		s.BorderWidth(1), s.BorderColor(cardBorder)).Children(func() {
 		ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(func() {
 			ui.Box().Style(s.Width(25), s.Height(25), s.Radius(7), s.Background(s.Palette.Accent.Alpha(.1)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 				components.Icon(section.icon).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
@@ -264,10 +266,11 @@ func (a *App) helpSectionCard(section helpSection) {
 }
 
 func helpShortcutRow(keys, what string) {
+	keysBg := s.LightDark(s.Palette.Text.Alpha(.045), s.Palette.Text.Alpha(.06))
+	keysBorder := s.LightDark(s.Palette.Border.Alpha(.55), s.Palette.Text.Alpha(.13))
 	ui.Row().Style(s.Width(s.Fill), s.MinHeight(25), s.Gap(10)).Children(func() {
 		components.Text(what).FontSize(11.5).TextColor(s.Palette.Text.Alpha(.84)).Grow(1).Wrap()
-		ui.Box().Style(s.Padding(3, 7), s.Radius(5), s.Background(s.Palette.SurfaceHover.Alpha(.65)), s.BorderWidth(1), s.BorderColor(s.Palette.
-			Border.Alpha(.65))).Children(func() {
+		ui.Box().Style(s.Padding(3, 7), s.Radius(6), s.Background(keysBg), s.BorderWidth(1), s.BorderColor(keysBorder)).Children(func() {
 			components.Text(keys).FontSize(10.5).FontWeight(600).SingleLine()
 		})
 	})

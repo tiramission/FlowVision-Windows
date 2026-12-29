@@ -271,7 +271,9 @@ type App struct {
 	menuEnabled []bool
 	menuPanel   ui.Element
 	// 折叠菜单（工具栏「更多操作」）的状态。
-	viewMenu        viewMenu
+	viewMenu viewMenu
+	// 侧栏行与路径溢出的玻璃右键/菜单弹层。
+	popupMenu       popupMenuState
 	gridMenuTabID   int
 	gridFocusHandle ui.Element
 	// The selection submenu is its own overlay so it can sit above the grid

@@ -112,23 +112,13 @@ func Select[T comparable](selected *T) *SelectParts[T] {
 // on solid settings cards keep the default opaque field face.
 func (p *SelectParts[T]) Glass() *SelectParts[T] {
 	t := p.theme()
-	radius := t.Space(2)
-	if t.Dark {
-		p.Trigger = p.Trigger.Style(
-			s.Radius(radius),
-			s.Background(s.Palette.Text.Alpha(.08)),
-			s.BorderColor(s.Palette.Text.Alpha(.14)),
-			s.Hover(s.Background(s.Palette.Text.Alpha(.13))),
-			s.Pressed(s.Background(s.Palette.Text.Alpha(.18))),
-		)
-		return p
-	}
+	bg, hover, pressed, border := GlassControlColors()
 	p.Trigger = p.Trigger.Style(
-		s.Radius(radius),
-		s.Background(s.Palette.Surface.Alpha(.62)),
-		s.BorderColor(s.Palette.Border.Alpha(.55)),
-		s.Hover(s.Background(s.Palette.Surface.Alpha(.82))),
-		s.Pressed(s.Background(s.Palette.Surface.Alpha(.92))),
+		s.Radius(t.Space(2)),
+		s.Background(bg),
+		s.BorderColor(border),
+		s.Hover(s.Background(hover)),
+		s.Pressed(s.Background(pressed)),
 	)
 	return p
 }

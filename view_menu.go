@@ -32,6 +32,7 @@ func (a *App) buildViewMenuButton() {
 // openViewMenu anchors the menu under the button the pointer came from.
 func (a *App) openViewMenu(x, y float32) {
 	a.viewMenu.open = true
+	a.popupMenu.open = false
 	a.viewMenu.x, a.viewMenu.y = x, y
 	if tab := a.tab(); tab != nil {
 		a.viewMenu.fromTab = tab.ID

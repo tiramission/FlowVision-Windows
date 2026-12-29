@@ -27,6 +27,16 @@ func (a *App) view() {
 	}
 	// Controls inside internal/components edit the app's plain fields and call
 	// components.Touch to ask for a frame; this is that hook.
+	// Hover tips follow the shell glass: a translucent theme surface with a
+	// hairline and soft shadow, instead of the opaque inverted pill. Palette
+	// colors resolve against the live theme, so viewer swaps stay in sync.
+	c.SetTooltipStyle(s.Of(
+		s.Radius(8), s.Padding(5, 9),
+		s.Background(s.LightDark(s.Palette.Surface.Alpha(.94), s.Palette.Surface.Alpha(.92))),
+		s.BorderWidth(1), s.BorderColor(s.LightDark(s.Palette.Border.Alpha(.65), s.Palette.Text.Alpha(.14))),
+		s.TextColor(s.Palette.Text),
+		s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: s.RGBA(0, 0, 0, .18)}),
+	))
 	components.Touch = a.refresh
 	components.Press = func(down bool) {
 		a.viewMu.Lock()
@@ -147,6 +157,7 @@ func (a *App) shell() {
 	a.gridMenuOverlay()
 	a.viewMenuOverlay()
 	a.selectMenuOverlay()
+	a.popupMenuOverlay()
 	// Dialogs bound to signals of their own.
 	a.renameModal()
 	a.newFolderModal()
@@ -655,29 +666,33 @@ func (a *App) sideRow(r sideRow) {
 	switch r.Kind {
 	case "favorites":
 		row.OnClick(func() { a.goTo(favoritesPath, true) })
-		components.ContextMenu(row.Element, func(m *components.Menu) {
-			// The action goes on the item itself. A menu's build runs when the
-			// menu opens, so a flag set as the item is chosen is never read back
-			// by the build that would act on it.
-			m.Item("打开收藏夹").OnClick(func() { a.later(func() { a.goTo(favoritesPath, true) }) })
-			m.Item("清空收藏夹").Disabled(r.Count == 0).OnClick(func() { a.later(a.clearFavorites) })
+		a.attachSideContextMenu(row, func() []gridMenuEntry {
+			return []gridMenuEntry{
+				{label: "打开收藏夹", icon: lucide.Star(), action: func() { a.goTo(favoritesPath, true) }},
+				{label: "清空收藏夹", icon: lucide.Trash(), disabled: r.Count == 0, action: a.clearFavorites},
+			}
 		})
 	case "starred":
 		path := r.Path
 		row.OnClick(func() { a.goTo(path, true) })
-		components.ContextMenu(row.Element, func(m *components.Menu) {
-			m.Item("打开").OnClick(func() { a.later(func() { a.goTo(path, true) }) })
-			m.Item("在资源管理器中显示").OnClick(func() { a.later(func() { _ = (AppSvc{}).OpenFolder(path) }) })
-			m.Item("取消收藏").OnClick(func() { a.later(func() { a.toggleStarredPath(path) }) })
+		a.attachSideContextMenu(row, func() []gridMenuEntry {
+			return []gridMenuEntry{
+				{label: "打开", icon: lucide.FolderOpen(), action: func() { a.goTo(path, true) }},
+				{label: "在资源管理器中显示", icon: lucide.ExternalLink(), action: func() { _ = (AppSvc{}).OpenFolder(path) }},
+				{label: "取消收藏", icon: lucide.StarOff(), action: func() { a.toggleStarredPath(path) }},
+			}
 		})
 	case "remote":
 		share, root := r.Share, r.Path
 		row.OnClick(func() { a.goTo(root, true) })
-		components.ContextMenu(row.Element, func(m *components.Menu) {
-			m.Item("打开").OnClick(func() { a.later(func() { a.goTo(root, true) }) })
-			m.Item("编辑连接…").OnClick(func() { a.later(func() { a.editRemoteShare(share) }) })
-			m.Item("断开连接").OnClick(func() { a.later(func() { a.disconnectRemoteShare(share) }) })
-			m.Item("移除").OnClick(func() { a.later(func() { a.removeRemoteShare(share) }) })
+		a.attachSideContextMenu(row, func() []gridMenuEntry {
+			return []gridMenuEntry{
+				{label: "打开", icon: lucide.FolderOpen(), action: func() { a.goTo(root, true) }},
+				{label: "编辑连接…", icon: lucide.Pencil(), action: func() { a.editRemoteShare(share) }},
+				{divider: true},
+				{label: "断开连接", icon: lucide.X(), action: func() { a.disconnectRemoteShare(share) }},
+				{label: "移除", icon: lucide.Trash(), action: func() { a.removeRemoteShare(share) }},
+			}
 		})
 	default:
 		row.OnClick(func() { a.goTo(r.Path, true) })
@@ -1210,10 +1225,10 @@ func (a *App) tabStrip() {
 			// A clipped tab should fade into the title bar instead of ending in a
 			// hard cut when the tab strip scrolls.
 			ui.Show(func() bool { return a.tabScroll.X() > 1 }, func() {
-				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(36), s.Height(titleBarHeight), ui.GradientFill(ui.LinearGradient{From: s.Palette.Surface.Alpha(.78), To: s.Transparent, Angle: 90})).PassThrough(true)
+				ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(36), s.Height(titleBarHeight), ui.GradientFill(ui.LinearGradient{From: paneTint(.80, .70), To: s.Transparent, Angle: 90})).PassThrough(true)
 			})
 			ui.Show(func() bool { return a.tabScroll.MaxX()-a.tabScroll.X() > 1 }, func() {
-				ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Width(36), s.Height(titleBarHeight), ui.GradientFill(ui.LinearGradient{From: s.Transparent, To: s.Palette.Surface.Alpha(.78), Angle: 90})).PassThrough(true)
+				ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Width(36), s.Height(titleBarHeight), ui.GradientFill(ui.LinearGradient{From: s.Transparent, To: paneTint(.80, .70), Angle: 90})).PassThrough(true)
 			})
 		})
 		// The native menu is keyboard-only once the app draws its own title
@@ -1507,13 +1522,20 @@ func (a *App) crumbTrail(crumbs, paths []string, fallbackName string, first int)
 		first = max(0, min(first, parent+1))
 		if first > 0 {
 			hidden := first
-			components.IconButton(lucide.Ellipsis(), "上级路径", components.IconButtonCompact).
-				Menu(func(m *ui.Menu) {
-					for i := range hidden {
-						target := paths[i]
-						m.Item(crumbs[i]).OnClick(func() { a.later(func() { a.goTo(target, true) }) })
-					}
-				})
+			var more ui.Element
+			more = components.IconButton(lucide.Ellipsis(), "上级路径", components.IconButtonCompact)
+			more.Role(ui.RoleMenuButton)
+			more.OnClick(func() {
+				entries := make([]gridMenuEntry, 0, hidden)
+				for i := range hidden {
+					target := paths[i]
+					entries = append(entries, gridMenuEntry{
+						label: crumbs[i], action: func() { a.goTo(target, true) },
+					})
+				}
+				b := more.Bounds()
+				a.openPopupMenu(b.X, b.Y+b.H, entries, false)
+			})
 		}
 		for i := first; i <= parent; i++ {
 			label, target := crumbs[i], paths[i]

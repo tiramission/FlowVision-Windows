@@ -186,6 +186,11 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 		}
 	}
 	t := c.Theme()
+	// The settings surface is itself a glass dialog, so its chrome and cards
+	// are light washes over that material rather than opaque theme fills;
+	// otherwise the glass only survives as a thin ring around the panel.
+	sidebarTint, bodyTint := SettingsChromeColors()
+	cardBg, cardBorder := GlassCardColors()
 	search := func() {
 		TextBox(&state.Query, TextBoxOptions{LeadingIcon: lucide.Search()}).
 			Label(opts.SearchLabel).
@@ -205,7 +210,7 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 	pageHeader := func(title, description string) {
 		ui.Row().Style(
 			s.Width(s.Fill), s.MinWidth(0), s.Padding(16, 24, 14, 24),
-			s.Gap(16), s.Align(s.Center), s.Background(s.Palette.Surface),
+			s.Gap(16), s.Align(s.Center),
 		).Children(func() {
 			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 				Text(title).FontSize(t.Rem(1.25)).Bold().SingleLine().Ellipsis("…")
@@ -237,8 +242,8 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 			s.Padding(2, 10), s.Radius(8),
 			s.Align(s.Center), s.Justify(s.Start), s.Gap(10),
 			s.Background(s.Transparent), s.TextColor(s.Palette.Text),
-			s.Hover(s.Background(s.Palette.SurfaceHover)),
-			s.Pressed(s.Background(s.Palette.SurfacePressed)),
+			s.Hover(s.Background(s.Palette.Text.Alpha(.055))),
+			s.Pressed(s.Background(s.Palette.Text.Alpha(.10))),
 		)
 		if selectedRow {
 			item.Style(
@@ -272,7 +277,7 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 	buildSidebar := func() {
 		ui.Column().Style(
 			s.Width(232), s.Height(s.Fill), s.NoShrink(true),
-			s.Background(s.Palette.Background),
+			s.Background(sidebarTint),
 		).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(20, 16, 8, 16)).Children(func() {
 				Text(opts.Title).FontSize(t.Rem(1.25)).Bold().SingleLine().Ellipsis("…")
@@ -395,8 +400,8 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 			}
 			ui.Column().Style(
 				s.Width(s.Fill), s.MinWidth(0),
-				s.Background(s.Palette.Surface), s.Radius(10),
-				s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.75)),
+				s.Background(cardBg), s.Radius(10),
+				s.BorderWidth(1), s.BorderColor(cardBorder),
 				s.Overflow(s.Clip),
 			).Children(func() {
 				for ri, result := range rows {
@@ -405,7 +410,7 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 					item := group.Items[result.Item]
 					if ri > 0 {
 						ui.Row().Style(s.Width(s.Fill), s.Padding(0, 16, 0, 58)).Children(func() {
-							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border.Alpha(.5)))
+							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(cardBorder))
 						})
 					}
 					buildItem(category.ID, group.ID, item)
@@ -417,11 +422,10 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 	return ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.Gap(0)).Children(func() {
 		if !opts.Narrow && !opts.HideSidebar {
 			buildSidebar()
-			ui.Box().Style(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(s.Palette.Border))
+			ui.Box().Style(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(cardBorder))
 		}
 		ui.Column().Style(
 			s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0),
-			s.Background(s.Palette.Surface),
 		).Children(func() {
 			title := opts.Title
 			description := ""
@@ -440,12 +444,11 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 			if selector || inlineSearch {
 				ui.Column().Style(
 					s.Width(s.Fill), s.Padding(12, 16, 12, 16), s.Gap(8),
-					s.Background(s.Palette.Surface),
 				).Children(func() {
 					if selector {
 						ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
 							section := categories[selected].Section
-							sel := Select(&state.Category)
+							sel := Select(&state.Category).Glass()
 							sel.Trigger.Label(opts.CategoryLabel).Width(220).Shrink(0).MinWidth(0).Children(func() {
 								Text(categories[selected].Title).SingleLine()
 							})
@@ -489,7 +492,7 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 				visible = append(visible, result)
 			}
 			ScrollView(ScrollViewOptions{}).Style(
-				s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background.Alpha(.55)),
+				s.Width(s.Fill), s.Height(s.Fill), s.Background(bodyTint),
 			).Children(func() {
 				ui.Column().Key(state.Category).Style(
 					s.Width(s.Fill), s.MinWidth(0), s.Padding(18, 24, 24, 24), s.Gap(18),

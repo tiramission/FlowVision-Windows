@@ -444,7 +444,8 @@ func (a *App) updateBody(th *ui.Theme) {
 }
 
 func updateNotesCard(th *ui.Theme, notes string) {
-	ui.Box().Style(s.Width(s.Fill), s.Padding(12, 10), s.Radius(10), s.BorderWidth(1), s.BorderColor(th.Border.Alpha(.7)), s.Background(th.Surface)).Children(func() {
+	notesBg, notesBorder := components.GlassCardColors()
+	ui.Box().Style(s.Width(s.Fill), s.Padding(12, 10), s.Radius(10), s.BorderWidth(1), s.BorderColor(notesBorder), s.Background(notesBg)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(6)).Children(func() {
 			components.Text("发布说明").FontSize(10.5).Bold().TextColor(th.TextMuted)
 			if notes == "" {

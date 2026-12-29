@@ -565,7 +565,7 @@ func parseArchivePasswords(text string) []string {
 }
 
 func (a *App) viewerHoldZoomSetting() {
-	sel := components.Select(&a.draft.ViewerHoldZoom)
+	sel := components.Select(&a.draft.ViewerHoldZoom).Glass()
 	sel.Trigger.Width(200).Style(s.MinHeight(32)).Label("长按左键")
 	sel.Trigger.Children(func() {
 		components.Text(a.memo(func() string { return viewerHoldZoomName(a.draft.ViewerHoldZoom) })).SingleLine()
@@ -583,7 +583,7 @@ func (a *App) viewerHoldZoomSetting() {
 }
 
 func (a *App) viewerHoldFitSetting() {
-	sel := components.Select(&a.draft.ViewerHoldFit)
+	sel := components.Select(&a.draft.ViewerHoldFit).Glass()
 	sel.Trigger.Width(200).Style(s.MinHeight(32)).Label("长按右键")
 	sel.Trigger.Children(func() {
 		components.Text(a.memo(func() string { return viewerHoldFitName(a.draft.ViewerHoldFit) })).SingleLine()
@@ -623,7 +623,7 @@ func viewerHoldZoomName(key string) string {
 }
 
 func (a *App) themeSetting() {
-	sel := components.Select(&a.draftTheme)
+	sel := components.Select(&a.draftTheme).Glass()
 	sel.Trigger.Width(200).Style(s.MinHeight(32)).Label("主题")
 	sel.Trigger.Children(func() {
 		components.Text(a.memo(func() string { return themeName(a.draftTheme) })).SingleLine()
@@ -643,12 +643,13 @@ func (a *App) themeSetting() {
 func (a *App) interfaceFontSetting() {
 	c := ui.Current()
 	t := c.Theme()
+	bg, hover, pressed, border := components.GlassControlColors()
 	trigger := ui.ButtonBase().Label("界面字体")
 	trigger.Style(
 		s.Width(248), s.MinHeight(32), s.Padding(0, 10),
-		s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Gap(6),
-		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
-		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Gap(6),
+		s.Background(bg), s.BorderWidth(1), s.BorderColor(border),
+		s.Hover(s.Background(hover)), s.Pressed(s.Background(pressed)),
 		s.TextColor(s.Palette.Text),
 	)
 	trigger.Children(func() {
@@ -665,7 +666,7 @@ func (a *App) interfaceFontSetting() {
 }
 
 func (a *App) sortSetting() {
-	sel := components.Select(&a.draftSort)
+	sel := components.Select(&a.draftSort).Glass()
 	sel.Trigger.Width(200).Style(s.MinHeight(32)).Label("排序方式")
 	sel.Trigger.Children(func() {
 		components.Text(a.memo(func() string { return sortLabel(a.draftSort) })).SingleLine()
@@ -683,11 +684,11 @@ func (a *App) sortSetting() {
 }
 
 func (a *App) settingsSlider(value *float64, lo, hi, step float64, label, unit string) {
+	readoutBorder := s.LightDark(s.Palette.Border.Alpha(.5), s.Palette.Text.Alpha(.12))
 	ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 		components.Slider(value, lo, hi, components.SliderOptions{Step: step}).Label(label).
 			Grow(1).MinWidth(0)
-		ui.Box().Style(s.Width(58), s.MinHeight(24), s.Radius(7), s.Background(s.Palette.Background.Alpha(.55)), s.BorderWidth(1), s.BorderColor(s.Palette.
-			Border.Alpha(.4)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Box().Style(s.Width(58), s.MinHeight(24), s.Radius(7), s.Background(s.Palette.Text.Alpha(.045)), s.BorderWidth(1), s.BorderColor(readoutBorder), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			components.Text(a.memo(func() string {
 				return fmt.Sprintf("%d %s", int(math.Round(*value)), unit)
 			})).FontSize(11).FontWeight(500).TextColor(s.Palette.TextMuted)

@@ -62,11 +62,15 @@ func NumberInput(value *float64, lo, hi, step float64, options ...NumberInputOpt
 		set(sig.Peek() + delta)
 	}
 
+	bg, _, _, border := GlassControlColors()
+	stepBg := s.Transparent
+	stepHover := s.LightDark(s.Palette.Text.Alpha(.06), s.Palette.Text.Alpha(.10))
+	stepPressed := s.LightDark(s.Palette.Text.Alpha(.10), s.Palette.Text.Alpha(.16))
 	row := ui.Row().Style(
 		s.Width(t.Space(36)), s.Height(t.Space(8)), s.MinWidth(0),
 		s.Padding(t.Space(0.5)), s.Gap(0), s.Align(s.Center),
-		s.Radius(t.Space(1.5)), s.Background(s.Palette.Surface),
-		s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+		s.Radius(t.Space(1.5)), s.Background(bg),
+		s.BorderWidth(1), s.BorderColor(border),
 		s.Hover(s.BorderColor(s.Palette.BorderStrong)),
 		s.FocusWithin(s.BorderColor(s.Palette.Accent)),
 	).Role(ui.RoleGroup)
@@ -86,10 +90,10 @@ func NumberInput(value *float64, lo, hi, step float64, options ...NumberInputOpt
 			b := ui.ButtonBase().Label(label)
 			b.Style(
 				s.Width(t.Space(6.5)), s.Height(t.Space(6.5)), s.MinWidth(0), s.NoShrink(true), s.Padding(0),
-				s.Radius(t.Space(1)), s.BorderWidth(0), s.Background(s.Transparent),
+				s.Radius(t.Space(1)), s.BorderWidth(0), s.Background(stepBg),
 				s.TextColor(s.Palette.TextMuted),
-				s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)),
-				s.Pressed(s.Background(s.Palette.SurfacePressed)),
+				s.Hover(s.Background(stepHover), s.TextColor(s.Palette.Text)),
+				s.Pressed(s.Background(stepPressed)),
 			)
 			b.Children(func() {
 				Icon(icon).Style(s.Width(t.Space(3.5)), s.Height(t.Space(3.5)))
