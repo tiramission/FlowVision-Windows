@@ -483,7 +483,7 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 									components.Button("清除缓存", components.ButtonSecondary).OnClick(func() {
 										a.clearCache()
 									})
-									components.Button("打开缓存文件夹", components.ButtonOutline).OnClick(func() {
+									components.Button("打开数据目录", components.ButtonOutline).OnClick(func() {
 										_ = (AppSvc{}).OpenFolder(a.cacheInfo.Dir)
 									})
 								})

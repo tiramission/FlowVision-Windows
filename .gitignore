@@ -4,6 +4,9 @@ dist/
 .mygo/
 *.log
 
+# Portable builds keep settings, fonts, logs and caches in data/ beside the exe.
+data/
+
 # Update signing keys are kept outside the repository.
 mygo-update.key
 mygo-update.pub

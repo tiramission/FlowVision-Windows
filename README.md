@@ -18,7 +18,7 @@ FlowVision for Windows 是 [netdcy/FlowVision](https://github.com/netdcy/FlowVis
 irm https://github.com/tiramission/FlowVision-Windows/releases/latest/download/install.ps1 | iex
 ```
 
-安装包写入 `%LOCALAPPDATA%\Programs\FlowVision`，按当前用户安装，不需要管理员权限。安装版启动后自动检查一次签名更新。
+安装包写入 `%LOCALAPPDATA%\Programs\FlowVision`，按当前用户安装，不需要管理员权限。安装版启动后自动检查一次签名更新。不需要安装时也可以解压 `flowvision-<version>-windows-amd64.tar.gz` 直接运行便携版，数据保存在 exe 旁的 `data\` 目录。
 
 ## 界面
 
@@ -62,7 +62,7 @@ irm https://github.com/tiramission/FlowVision-Windows/releases/latest/download/i
 - **多选**：`Ctrl+点击`、`Shift+点击`、`Ctrl+M` 或右键「选择…」进入；「选择…」提供全选、按类型选择、选择同类、反向选择。
 - **文件操作**：回收站删除、永久删除、重命名、新建文件夹、资源管理器定位、默认程序打开、复制路径。
 - **签名更新**：Ed25519 校验，支持增量补丁；应用内中文更新面板负责检查、显示发布说明、下载进度、安装与重启。
-- **界面字体**：默认使用随安装包分发的霞鹜新晰黑；设置「外观 → 界面字体」可选系统默认、系统字体或导入本机的 `.ttf` / `.otf` / `.ttc` 字体（复制到 `%APPDATA%\FlowVision\fonts`，下次启动继续生效）。
+- **界面字体**：默认使用随安装包分发的霞鹜新晰黑；设置「外观 → 界面字体」可选系统默认、系统字体或导入本机的 `.ttf` / `.otf` / `.ttc` 字体（复制到数据目录的 `fonts/`，下次启动继续生效）。
 
 ## 快捷键
 
@@ -102,9 +102,11 @@ go build -tags "debug mygo_nowebview" -o fvdebug.exe .
 
 **数据目录**
 
-- 设置：`%APPDATA%\FlowVision`
-- 缩略图缓存：`%LOCALAPPDATA%\FlowVision\thumbs`（网格卡片）与 `previews`（查看器 2560 预览），共用一个上限额度
-- 安装目录：`%LOCALAPPDATA%\Programs\FlowVision`
+所有非程序文件集中放在一个数据目录：设置 `settings.json`、导入字体 `fonts/`、日志 `logs/`、远程凭据 `remote-credentials.json`、窗口状态 `window-state.json`，以及缩略图缓存 `thumbs/`（网格卡片）和 `previews/`（查看器 2560 预览），共用一个缓存上限额度。
+
+- 安装版（setup）：`%LOCALAPPDATA%\FlowVision`。旧版放在 `%APPDATA%\FlowVision` 的设置、字体、日志、凭据和窗口状态会在首次启动时自动迁入，已有同名文件不覆盖。
+- 便携版（非 setup，包括解压 `flowvision-<version>-windows-amd64.tar.gz` 或直接构建的 exe）：可执行文件所在目录的 `data\`；若该目录不可写，会回退到 `%LOCALAPPDATA%\FlowVision`。`go run` / `go test` 的临时可执行文件使用工作目录下的 `data\`。
+- 安装目录：`%LOCALAPPDATA%\Programs\FlowVision`。
 
 ## 测试
 

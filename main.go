@@ -45,6 +45,7 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return
 	}
+	prepareDataDir()
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
 		p := pathFromArgs(args, workingDir)
 		if mainWin == nil || app == nil {
@@ -63,6 +64,12 @@ func main() {
 	})
 
 	initLog()
+	if dataDirWarning != "" {
+		logf("data: %s", dataDirWarning)
+	}
+	if appDataDir != "" {
+		logf("data directory: %s", appDataDir)
+	}
 	initSettings()
 	cliPath = detectCLIPath()
 	startPath = resolveStartPath()
@@ -106,6 +113,9 @@ func main() {
 func initLog() {
 	dir, err := mygo.App.Path(mygo.PathLogs)
 	if err != nil {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
 	}
 	f, err := os.OpenFile(filepath.Join(dir, "flowvision.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
