@@ -187,7 +187,10 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 	}
 	t := c.Theme()
 	search := func() {
-		TextBox(&state.Query, TextBoxOptions{LeadingIcon: lucide.Search()}).Label(opts.SearchLabel).Placeholder(opts.SearchPlaceholder).Style(s.Width(s.Fill), s.MinWidth(0))
+		TextBox(&state.Query, TextBoxOptions{LeadingIcon: lucide.Search()}).
+			Label(opts.SearchLabel).
+			Placeholder(opts.SearchPlaceholder).
+			Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(32), s.Padding(0, 10, 0, 10), s.Radius(8))
 	}
 	query := state.Query
 	if opts.HideSearch {
@@ -196,11 +199,21 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 	searching := strings.TrimSpace(query) != ""
 	// all shows every category: search results, or a page without navigation.
 	all := searching || opts.HideSidebar
-	heading := func(title string, actions bool) {
-		ui.Row().Style(s.Width(s.Fill), s.MinHeight(t.Space(14)), s.NoShrink(true), s.Padding(t.Space(3), t.Space(4)), s.Gap(t.Space(2))).Children(func() {
-			Text(title).Bold()
-			ui.Spacer()
-			if actions {
+
+	// A quiet page header: the category's name and one-line description sit on
+	// the left, while the host's actions and the close button anchor the right.
+	pageHeader := func(title, description string) {
+		ui.Row().Style(
+			s.Width(s.Fill), s.MinWidth(0), s.Padding(16, 24, 14, 24),
+			s.Gap(16), s.Align(s.Center), s.Background(s.Palette.Surface),
+		).Children(func() {
+			ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+				Text(title).FontSize(t.Rem(1.25)).Bold().SingleLine().Ellipsis("…")
+				if description != "" {
+					Text(description).FontSize(t.Rem(.9)).TextColor(s.Palette.TextMuted).Wrap()
+				}
+			})
+			ui.Row().Style(s.NoShrink(true), s.Align(s.Center), s.Gap(8)).Children(func() {
 				if opts.HeaderActions != nil {
 					opts.HeaderActions()
 				}
@@ -209,87 +222,242 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 						opts.Close()
 					})
 				}
+			})
+		})
+		ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(s.Palette.Border.Alpha(.55)))
+	}
+
+	// Navigation rows share one compact shape: rounded selected pill, a fixed
+	// icon slot and a single line that yields to ellipsis on long labels.
+	navItem := func(i int, category SettingsCategory) {
+		selectedRow := selected == i
+		item := ui.ButtonBase().Key(category.ID).Label(category.Title)
+		item.Style(
+			s.Width(s.Fill), s.Grow(1), s.Shrink(1), s.MinWidth(0), s.MinHeight(36),
+			s.Padding(2, 10), s.Radius(8),
+			s.Align(s.Center), s.Justify(s.Start), s.Gap(10),
+			s.Background(s.Transparent), s.TextColor(s.Palette.Text),
+			s.Hover(s.Background(s.Palette.SurfaceHover)),
+			s.Pressed(s.Background(s.Palette.SurfacePressed)),
+		)
+		if selectedRow {
+			item.Style(
+				s.Background(s.Palette.Selection), s.TextColor(s.Palette.Accent),
+				s.Hover(s.Background(s.Palette.Selection)),
+			)
+		}
+		item.Children(func() {
+			switch {
+			case category.Leading != nil:
+				category.Leading(16)
+			case category.Image != nil:
+				ui.ImageSize(category.Image)
+			case category.Icon != nil:
+				Icon(category.Icon).Style(s.Width(16), s.Height(16), s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
+			}
+			label := Text(category.Title).Grow(1).MinWidth(0).SingleLine().Ellipsis("…").FontSize(t.Rem(.96))
+			if selectedRow {
+				label.FontWeight(600)
+			}
+			_ = label
+		})
+		item.OnClick(func() {
+			state.Category = category.ID
+			selected = i
+			state.Query = ""
+			Touch()
+		})
+	}
+
+	buildSidebar := func() {
+		ui.Column().Style(
+			s.Width(232), s.Height(s.Fill), s.NoShrink(true),
+			s.Background(s.Palette.Background),
+		).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(20, 16, 8, 16)).Children(func() {
+				Text(opts.Title).FontSize(t.Rem(1.25)).Bold().SingleLine().Ellipsis("…")
+			})
+			if !opts.HideSearch {
+				ui.Column().Style(s.Width(s.Fill), s.Padding(0, 14, 12, 14)).Children(search)
+			}
+			ScrollView(ScrollViewOptions{}).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 10, 12, 10), s.Gap(2)).Children(func() {
+					for start := 0; start < len(categories); {
+						section := categories[start].Section
+						end := start + 1
+						for end < len(categories) && categories[end].Section == section {
+							end++
+						}
+						items := func() {
+							for i := start; i < end; i++ {
+								category := categories[i]
+								if category.Placeholder != nil {
+									ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(1, 2)).Children(func() {
+										category.Placeholder()
+									})
+									continue
+								}
+								navItem(i, category)
+							}
+						}
+						if section != "" {
+							Text(section).FontSize(t.Rem(.8)).FontWeight(600).
+								TextColor(s.Palette.TextMuted.Alpha(.85)).
+								Padding(10, 10, 4, 10).SingleLine().Ellipsis("…")
+							items()
+						} else {
+							ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(2)).Children(items)
+						}
+						start = end
+					}
+				})
+			})
+		})
+	}
+
+	buildItem := func(categoryID, groupID string, item SettingsItem) {
+		key := struct{ Category, Group, Item string }{categoryID, groupID, item.ID}
+		if item.Content != nil {
+			ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(14, 16)).Children(func() {
+				item.Content()
+			})
+			return
+		}
+		head := func() {
+			ui.Row().Style(
+				s.Width(s.Fill), s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Gap(12),
+			).Children(func() {
+				if item.Leading != nil {
+					ui.Box().Style(
+						s.Width(30), s.Height(30), s.NoShrink(true), s.Radius(8),
+						s.Background(s.Palette.Text.Alpha(.045)),
+						s.Align(s.Center), s.Justify(s.Center),
+					).Children(func() {
+						item.Leading()
+					})
+				}
+				ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+					if item.Title != "" {
+						Text(item.Title).FontSize(t.Rem(1)).FontWeight(500).Wrap()
+					}
+					switch {
+					case item.DescriptionContent != nil:
+						ui.RichText(func() { item.DescriptionContent() }).Style(s.Width(s.Fill), s.TextColor(s.Palette.TextMuted), s.FontSize(t.Rem(.875)), s.Wrap(true))
+					case item.Description != "":
+						Text(item.Description).TextColor(s.Palette.TextMuted).FontSize(t.Rem(.875)).Wrap()
+					}
+				})
+			})
+		}
+		if opts.Narrow || item.Stacked {
+			ui.Column().Key(key).Style(
+				s.Width(s.Fill), s.MinWidth(0), s.Padding(14, 16), s.Gap(10),
+			).Children(func() {
+				head()
+				if item.Build != nil {
+					ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 0, 0, 42)).Children(func() {
+						item.Build()
+					})
+				}
+			})
+			return
+		}
+		ui.Row().Key(key).Style(
+			s.Width(s.Fill), s.MinWidth(0), s.Padding(12, 16), s.Gap(16), s.Align(s.Center),
+		).Children(func() {
+			head()
+			if item.Build != nil {
+				ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Children(func() {
+					item.Build()
+				})
 			}
 		})
 	}
+
+	buildGroup := func(group SettingsGroup, rows []SettingsResult) {
+		ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
+			if group.Title != "" || group.Actions != nil {
+				ui.Row().Style(
+					s.Width(s.Fill), s.MinWidth(0), s.Padding(0, 2, 0, 2),
+					s.Align(s.Center), s.Gap(8),
+				).Children(func() {
+					if group.Title != "" {
+						Text(group.Title).FontSize(t.Rem(.9)).FontWeight(600).
+							TextColor(s.Palette.TextMuted.Alpha(.95)).
+							Grow(1).MinWidth(0).Wrap()
+					} else {
+						ui.Spacer()
+					}
+					if group.Actions != nil {
+						group.Actions()
+					}
+				})
+			}
+			ui.Column().Style(
+				s.Width(s.Fill), s.MinWidth(0),
+				s.Background(s.Palette.Surface), s.Radius(10),
+				s.BorderWidth(1), s.BorderColor(s.Palette.Border.Alpha(.75)),
+				s.Overflow(s.Clip),
+			).Children(func() {
+				for ri, result := range rows {
+					category := categories[result.Category]
+					group := category.Groups[result.Group]
+					item := group.Items[result.Item]
+					if ri > 0 {
+						ui.Row().Style(s.Width(s.Fill), s.Padding(0, 16, 0, 58)).Children(func() {
+							ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border.Alpha(.5)))
+						})
+					}
+					buildItem(category.ID, group.ID, item)
+				}
+			})
+		})
+	}
+
 	return ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.Gap(0)).Children(func() {
 		if !opts.Narrow && !opts.HideSidebar {
-			ui.Column().Style(s.Width(t.Space(54)), s.Height(s.Fill), s.NoShrink(true), s.Background(s.Palette.Text.Alpha(.035))).Children(func() {
-				heading(opts.Title, false)
-				if !opts.HideSearch {
-					ui.Column().Style(s.Width(s.Fill), s.Padding(0, t.Space(3), t.Space(4), t.Space(3))).Children(search)
-				}
-				ScrollView(ScrollViewOptions{}).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					Sidebar().Children(func() {
-						for start := 0; start < len(categories); {
-							section := categories[start].Section
-							end := start + 1
-							for end < len(categories) && categories[end].Section == section {
-								end++
-							}
-							items := func() {
-								for i := start; i < end; i++ {
-									category := categories[i]
-									if category.Placeholder != nil {
-										ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(t.Space(1), t.Space(2))).Children(func() { category.Placeholder() })
-										continue
-									}
-									var item ui.Element
-									if category.Leading != nil {
-										item = SidebarItemWithLeading(category.Title, selected == i, category.Leading).Element
-									} else if category.Image != nil {
-										item = SidebarImageItem(category.Title, category.Image, selected == i).Element
-									} else {
-										item = SidebarItem(category.Title, category.Icon, selected == i).Element
-									}
-									item.Key(category.ID).OnClick(func() {
-										state.Category = category.ID
-										selected = i
-										state.Query = ""
-										Touch()
-									})
-								}
-							}
-							if section != "" {
-								var actions func()
-								if opts.SectionActions != nil {
-									actions = func() { opts.SectionActions(section) }
-								}
-								SidebarSectionWithActions(section, actions, items)
-							} else {
-								ui.Column().Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(t.Space(1))).Children(items)
-							}
-							start = end
-						}
-					})
-				})
-			})
+			buildSidebar()
 			ui.Box().Style(s.Width(1), s.Height(s.Fill), s.NoShrink(true), s.Background(s.Palette.Border))
 		}
-		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0)).Children(func() {
+		ui.Column().Style(
+			s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0),
+			s.Background(s.Palette.Surface),
+		).Children(func() {
 			title := opts.Title
+			description := ""
 			if !opts.Narrow && !opts.HideSidebar && selected >= 0 {
 				title = categories[selected].Title
+				description = categories[selected].Description
 			}
 			if searching {
 				title = opts.ResultsTitle
+				description = ""
 			}
-			heading(title, true)
+			pageHeader(title, description)
+
 			selector := opts.Narrow && !opts.HideSidebar && selected >= 0
 			inlineSearch := (opts.Narrow || opts.HideSidebar) && !opts.HideSearch
 			if selector || inlineSearch {
-				ui.Column().Style(s.Width(s.Fill), s.Padding(0, t.Space(3), t.Space(3), t.Space(3)), s.Gap(t.Space(2))).Children(func() {
+				ui.Column().Style(
+					s.Width(s.Fill), s.Padding(12, 16, 12, 16), s.Gap(8),
+					s.Background(s.Palette.Surface),
+				).Children(func() {
 					if selector {
-						ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(t.Space(2))).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(8)).Children(func() {
 							section := categories[selected].Section
 							sel := Select(&state.Category)
-							sel.Trigger.Label(opts.CategoryLabel).Grow(1).Shrink(1).MinWidth(0).Children(func() { Text(categories[selected].Title).SingleLine() })
+							sel.Trigger.Label(opts.CategoryLabel).Width(220).Shrink(0).MinWidth(0).Children(func() {
+								Text(categories[selected].Title).SingleLine()
+							})
+							sel.Arrow()
 							sel.Popup(func(panel ui.Element) {
 								for _, category := range categories {
 									if category.Placeholder != nil {
 										continue
 									}
-									sel.Item(category.ID).Label(category.Title).Children(func() { Text(category.Title) })
+									sel.Item(category.ID).Label(category.Title).Children(func() {
+										Text(category.Title)
+									})
 								}
 							})
 							if false {
@@ -306,82 +474,56 @@ func Settings(state *SettingsState, categories []SettingsCategory, opts Settings
 						})
 					}
 					if inlineSearch {
-						search()
+						ui.Row().Style(s.Width(s.Fill), s.MinWidth(0)).Children(search)
 					}
 				})
+				ui.Box().Style(s.Width(s.Fill), s.Height(1), s.NoShrink(true), s.Background(s.Palette.Border.Alpha(.55)))
 			}
+
 			results := SearchSettings(categories, query)
-			ScrollView(ScrollViewOptions{}).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-				ui.Column().Key(state.Category).Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(t.Space(5)), s.Gap(t.Space(5))).Children(func() {
-					count, lastCategory, lastGroup := 0, -1, -1
-					for _, result := range results {
-						if !all && result.Category != selected {
-							continue
-						}
-						category := categories[result.Category]
-						group := category.Groups[result.Group]
-						item := group.Items[result.Item]
-						if lastCategory != result.Category {
-							if searching || (all && len(categories) > 1) {
-								Text(category.Title).Bold()
-							}
-							if category.Description != "" {
-								Text(category.Description).TextColor(s.Palette.TextMuted).Wrap()
-							}
-						}
-						if (lastCategory != result.Category || lastGroup != result.Group) && (group.Title != "" || group.Actions != nil) {
-							ui.Column().Style(s.Width(s.Fill), s.Gap(t.Space(3))).Children(func() {
-								ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Align(s.Center), s.Gap(t.Space(3))).Children(func() {
-									Text(group.Title).Grow(1).MinWidth(0).Wrap()
-									if group.Actions != nil {
-										group.Actions()
-									}
-								})
-								ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(s.Palette.Border))
-							})
-						}
-						lastCategory, lastGroup = result.Category, result.Group
-						count++
-						key := struct{ Category, Group, Item string }{category.ID, group.ID, item.ID}
-						if item.Content != nil {
-							ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() { item.Content() })
-							continue
-						}
-						var row ui.Element
-						if opts.Narrow || item.Stacked {
-							row = ui.Column()
-						} else {
-							row = ui.Row()
-						}
-						row.Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(t.Space(3))).Children(func() {
-							text := func() {
-								ui.Column().Style(s.Width(s.Fill), s.Shrink(1), s.MinWidth(0), s.Gap(t.Space(1))).Children(func() {
-									if item.Title != "" {
-										Text(item.Title).Wrap()
-									}
-									switch {
-									case item.DescriptionContent != nil:
-										ui.RichText(func() { item.DescriptionContent() }).Style(s.Width(s.Fill), s.TextColor(s.Palette.TextMuted), s.FontSize(t.Rem(.875)), s.Wrap(true))
-									case item.Description != "":
-										Text(item.Description).TextColor(s.Palette.TextMuted).FontSize(t.Rem(.875)).Wrap()
-									}
-								})
-							}
-							if item.Leading != nil {
-								ui.Row().Style(s.Width(s.Fill), s.Shrink(1), s.MinWidth(0), s.Align(s.Center), s.Gap(t.Space(3))).Children(func() {
-									ui.Row().Style(s.NoShrink(true), s.Align(s.Center)).Children(func() { item.Leading() })
-									text()
-								})
-							} else {
-								text()
-							}
-							if item.Build != nil {
-								item.Build()
-							}
-						})
+			visible := make([]SettingsResult, 0, len(results))
+			for _, result := range results {
+				if !all && result.Category != selected {
+					continue
+				}
+				visible = append(visible, result)
+			}
+			ScrollView(ScrollViewOptions{}).Style(
+				s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Palette.Background.Alpha(.55)),
+			).Children(func() {
+				ui.Column().Key(state.Category).Style(
+					s.Width(s.Fill), s.MinWidth(0), s.Padding(18, 24, 24, 24), s.Gap(18),
+				).Children(func() {
+					if opts.Narrow && !searching && !opts.HideSidebar && selected >= 0 && categories[selected].Description != "" {
+						Text(categories[selected].Description).FontSize(t.Rem(.9)).
+							TextColor(s.Palette.TextMuted).Wrap()
 					}
-					if count == 0 {
-						Text(opts.EmptyText).TextColor(s.Palette.TextMuted).Wrap()
+					lastCategory := -1
+					for i := 0; i < len(visible); {
+						result := visible[i]
+						category := categories[result.Category]
+						if result.Category != lastCategory {
+							if searching || (all && len(categories) > 1) {
+								ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(2, 0, 0, 0)).Children(func() {
+									Text(category.Title).FontSize(t.Rem(1.05)).Bold().Wrap()
+									if category.Description != "" {
+										Text(category.Description).FontSize(t.Rem(.9)).TextColor(s.Palette.TextMuted).Wrap()
+									}
+								})
+							}
+							lastCategory = result.Category
+						}
+						end := i + 1
+						for end < len(visible) && visible[end].Category == result.Category && visible[end].Group == result.Group {
+							end++
+						}
+						buildGroup(category.Groups[result.Group], visible[i:end])
+						i = end
+					}
+					if len(visible) == 0 {
+						ui.Column().Style(s.Width(s.Fill), s.Padding(28), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+							Text(opts.EmptyText).TextColor(s.Palette.TextMuted).Wrap()
+						})
 					}
 				})
 			})

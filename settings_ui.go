@@ -33,15 +33,15 @@ func (a *App) settingsModal() {
 	components.DialogOnClose(&a.settingsModalOpen, a.requestSettingsClose, func(panel ui.Element) {
 		w := a.memo(func() float32 {
 			sz := c.Size().Get()
-			w := min(float32(880), sz.Width-64)
-			if w < 520 {
-				w = min(sz.Width, 520)
+			w := min(float32(960), sz.Width-64)
+			if w < 560 {
+				w = min(sz.Width, 560)
 			}
 			return w
 		})
 		h := a.memo(func() float32 {
 			sz := c.Size().Get()
-			h := min(float32(700), sz.Height-96)
+			h := min(float32(720), sz.Height-88)
 			if h < 360 {
 				h = min(sz.Height, 360)
 			}
@@ -51,7 +51,7 @@ func (a *App) settingsModal() {
 		// background across its full height, and without a clip of its own it
 		// squared off the dialog's top-left corner. Its own padding is dropped:
 		// the surface runs edge to edge inside the frame.
-		panel.Key("settings-panel").Style(s.Width(w), s.Height(h), s.Padding(0), s.Gap(0), s.Radius(12), s.Overflow(s.Clip))
+		panel.Key("settings-panel").Style(s.Width(w), s.Height(h), s.Padding(0), s.Gap(0), s.Radius(14), s.Overflow(s.Clip))
 		key := a.memo(func() settingsKey {
 			return settingsKey{
 				Category: a.settingsUI.Category, Query: a.settingsUI.Query,
@@ -123,13 +123,8 @@ func (a *App) settingsDiscardModal() {
 func (a *App) settingsHeaderActions() {
 	c := ui.Current()
 	th := c.Theme()
-	// The heading's text sits optically higher than its buttons. Lift the
-	// action group as one unit so the badge and both buttons share the title's
-	// baseline without changing the heading height.
-	ui.Row().Style(s.AlignSelf(s.Center), s.NoShrink(true), s.Gap(th.Space(2)), s.Margin(-th.Space(1.5), 0, 0, 0)).Children(func() {
+	ui.Row().Style(s.NoShrink(true), s.Gap(th.Space(2)), s.Align(s.Center)).Children(func() {
 		ui.Show(a.memo(func() bool { return a.settingsDirty() }), func() {
-			// Badge opts itself into start alignment; wrap it so the action
-			// row can center it with the buttons.
 			ui.Row().Style(s.AlignSelf(s.Center), s.NoShrink(true)).Children(func() {
 				components.Badge("未保存", components.BadgeOptions{Tone: components.BadgeWarning})
 			})
@@ -147,11 +142,11 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 	return []components.SettingsCategory{
 		{
 			ID: "appearance", Title: "外观",
-			Description: "主题、缩略图尺寸与侧边栏",
+			Description: "主题、字体与浏览布局",
 			Leading:     a.settingsCategoryIcon("appearance", lucide.Palette()),
 			Groups: []components.SettingsGroup{
 				{
-					ID: "theme", Title: "主题与布局",
+					ID: "interface", Title: "界面",
 					Items: []components.SettingsItem{
 						{
 							ID: "theme", Title: "主题",
@@ -162,11 +157,16 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 						},
 						{
 							ID: "interface-font", Title: "界面字体",
-							Description: "默认随应用，可切换系统字体或导入本地字体",
+							Description: "默认随应用，也可使用系统字体或导入本地字体",
 							Keywords:    []string{"font", "typeface", "字体", "界面字体", "导入字体"},
 							Leading:     settingsIcon(lucide.Type()),
 							Build:       a.interfaceFontSetting,
 						},
+					},
+				},
+				{
+					ID: "layout", Title: "网格",
+					Items: []components.SettingsItem{
 						{
 							ID: "thumbs", Title: "缩略图宽度",
 							Description: "网格视图里的缩略图尺寸",
@@ -218,7 +218,7 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 						},
 						{
 							ID: "places", Title: "显示「位置」栏",
-							Description: "侧边栏里的用户目录、桌面、图片等固定入口；只用收藏和驱动器导航时可以关掉",
+							Description: "侧边栏中的用户目录、桌面、图片等固定入口",
 							Keywords:    []string{"sidebar", "places", "位置", "侧边栏", "用户目录"},
 							Leading:     settingsIcon(lucide.PanelLeft()),
 							Build: func() {
@@ -231,11 +231,11 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 		},
 		{
 			ID: "browsing", Title: "浏览",
-			Description: "网格里列出什么、按什么顺序",
+			Description: "文件过滤、扫描范围与排序方式",
 			Leading:     a.settingsCategoryIcon("browsing", lucide.FolderOpen()),
 			Groups: []components.SettingsGroup{
 				{
-					ID: "filter", Title: "显示内容",
+					ID: "filter", Title: "文件显示",
 					Items: []components.SettingsItem{
 						{
 							ID: "hidden", Title: "显示隐藏文件",
@@ -264,13 +264,6 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 								components.Switch(&a.draft.Recursive, "递归扫描子文件夹", components.SwitchOptions{HideLabel: true, Compact: true})
 							},
 						},
-						{
-							ID: "archive-passwords", Title: "压缩包预设密码",
-							Description: "打开加密压缩包时按顺序尝试，一行一条",
-							Keywords:    []string{"archive", "password", "zip", "7z", "rar", "密码", "压缩包"},
-							Leading:     settingsIcon(lucide.FileArchive()),
-							Build:       a.archivePasswordsSetting,
-						},
 					},
 				},
 				{
@@ -294,15 +287,28 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 						},
 					},
 				},
+				{
+					ID: "archives", Title: "压缩包",
+					Items: []components.SettingsItem{
+						{
+							ID: "archive-passwords", Title: "压缩包预设密码",
+							Description: "打开加密压缩包时按顺序尝试，每行一条",
+							Keywords:    []string{"archive", "password", "zip", "7z", "rar", "密码", "压缩包"},
+							Leading:     settingsIcon(lucide.FileArchive()),
+							Stacked:     true,
+							Build:       a.archivePasswordsSetting,
+						},
+					},
+				},
 			},
 		},
 		{
 			ID: "viewer", Title: "查看器",
-			Description: "打开图片和视频时的显示、载入与操作",
+			Description: "打开方式、预加载、视频与鼠标操作",
 			Leading:     a.settingsCategoryIcon("viewer", lucide.Expand()),
 			Groups: []components.SettingsGroup{
 				{
-					ID: "viewer-info", Title: "显示与载入",
+					ID: "viewer-load", Title: "显示与载入",
 					Items: []components.SettingsItem{
 						{
 							ID: "viewer-auto-immersive", Title: "打开时自动沉浸",
@@ -324,45 +330,27 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 						},
 						{
 							ID: "viewer-preload", Title: "预加载相邻图片",
-							Description: "打开图片时预先解码前后各若干张的 2560 预览（不是原图），切换更快；0 关闭，同时关闭悬停预取",
+							Description: "打开图片时预先解码前后各若干张的 2560 预览（不是原图），切换更快；0 关闭并停用悬停预取",
 							Keywords:    []string{"preload", "cache", "预加载", "缓存", "相邻", "悬停", "2560"},
 							Leading:     settingsIcon(lucide.Images()),
 							Stacked:     true,
 							Build: func() {
-								ui.Row().Style(s.Gap(8)).Children(func() {
+								ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 									components.NumberInput(&a.draftPreload, 0, 8, 1).
 										Label("前后各预加载（张）").Width(140)
-									components.Text("张").FontSize(10.5).TextColor(s.Palette.TextMuted)
+									components.Text("张").FontSize(11).TextColor(s.Palette.TextMuted)
 									ui.Spacer()
-									components.Text("2560 预览 · 默认 2 张").FontSize(10).TextColor(s.Palette.TextMuted)
+									components.Text("2560 预览 · 默认 2 张").FontSize(10.5).TextColor(s.Palette.TextMuted)
 								})
 							},
 						},
 						{
 							ID: "viewer-auto-fullres", Title: "自动载入当前图原图",
-							Description: "相邻预览完成后在后台解码这张的原图，按 1 或放大到 100% 立即可用；只处理当前这张，切图即放弃，超大图会多占内存",
+							Description: "相邻预览完成后在后台解码当前这张的原图，按 1 或放大到 100% 时可立即使用；超大图会多占内存",
 							Keywords:    []string{"fullres", "original", "原图", "1:1", "100%", "实际大小", "像素"},
 							Leading:     settingsIcon(lucide.Maximize2()),
 							Build: func() {
 								components.Switch(&a.draft.ViewerAutoFullRes, "自动载入当前图原图", components.SwitchOptions{HideLabel: true, Compact: true})
-							},
-						},
-						{
-							ID: "viewer-hold-zoom", Title: "长按左键",
-							Description: "按住时临时放大到 100% 并可以拖动，松开回到原来的缩放",
-							Keywords:    []string{"long press", "长按", "100%", "原图", "缩放", "拖动"},
-							Leading:     settingsIcon(lucide.MousePointerClick()),
-							Build: func() {
-								a.viewerHoldZoomSetting()
-							},
-						},
-						{
-							ID: "viewer-hold-fit", Title: "长按右键",
-							Description: "按住时临时缩放到适合窗口，松开回到原来的缩放",
-							Keywords:    []string{"long press", "长按", "适合", "适应", "缩放", "右键"},
-							Leading:     settingsIcon(lucide.Minimize2()),
-							Build: func() {
-								a.viewerHoldFitSetting()
 							},
 						},
 					},
@@ -391,8 +379,26 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 					},
 				},
 				{
-					ID: "side-buttons", Title: "鼠标侧键",
+					ID: "mouse", Title: "鼠标操作",
 					Items: []components.SettingsItem{
+						{
+							ID: "viewer-hold-zoom", Title: "长按左键",
+							Description: "按住时临时放大到 100% 并可以拖动，松开回到原来的缩放",
+							Keywords:    []string{"long press", "长按", "100%", "原图", "缩放", "拖动"},
+							Leading:     settingsIcon(lucide.MousePointerClick()),
+							Build: func() {
+								a.viewerHoldZoomSetting()
+							},
+						},
+						{
+							ID: "viewer-hold-fit", Title: "长按右键",
+							Description: "按住时临时缩放到适合窗口，松开回到原来的缩放",
+							Keywords:    []string{"long press", "长按", "适合", "适应", "缩放", "右键"},
+							Leading:     settingsIcon(lucide.Minimize2()),
+							Build: func() {
+								a.viewerHoldFitSetting()
+							},
+						},
 						{
 							ID: "side-map", Title: "查看器侧键",
 							Description: "侧键在查看器里切换上一张 / 下一张；单击和长按可分别配置快捷键",
@@ -407,7 +413,7 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 		},
 		{
 			ID: "system", Title: "缓存与更新",
-			Description: "磁盘占用、版本与帮助",
+			Description: "磁盘缓存、数据目录与版本信息",
 			Leading:     a.settingsCategoryIcon("system", lucide.Database()),
 			Groups: []components.SettingsGroup{
 				{
@@ -415,7 +421,7 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 					Items: []components.SettingsItem{
 						{
 							ID: "thumb-prefetch", Title: "后台预加载整个文件夹",
-							Description: "可见卡片加载完后继续把当前文件夹剩余的缩略图存进磁盘缓存；只写缓存不占内存，切换文件夹或关闭开关即停止",
+							Description: "可见卡片加载完后，把当前文件夹其余缩略图写入磁盘缓存；不占内存，切换文件夹或关闭即停止",
 							Keywords:    []string{"prefetch", "preload", "background", "预加载", "后台", "整目录"},
 							Leading:     settingsIcon(lucide.Download()),
 							Stacked:     true,
@@ -442,7 +448,7 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 						},
 						{
 							ID: "cache-limit", Title: "缓存上限",
-							Description: fmt.Sprintf("网格缩略图与查看器预览共用一个额度，当前占用 %s；超出上限后按最近使用清理", (MediaSvc{}).FormatSize(a.cacheInfo.Bytes)),
+							Description: fmt.Sprintf("网格缩略图与查看器预览共用一个额度；当前占用 %s，超出后按最近使用清理", (MediaSvc{}).FormatSize(a.cacheInfo.Bytes)),
 							Keywords:    []string{"cache", "disk", "缓存", "磁盘"},
 							Leading:     settingsIcon(lucide.HardDrive()),
 							Stacked:     true,
@@ -454,27 +460,27 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 									}
 									return float64(a.cacheInfo.Bytes) / limit
 								})
-								ui.Column().Style(s.Width(340), s.Gap(6)).Children(func() {
-									ui.Row().Style(s.Gap(8)).Children(func() {
+								ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+									ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 										components.NumberInput(&a.draftCacheLimit, 200, 20000, 100).
 											Label("缓存上限（MB）").Width(140)
-										components.Text("MB").FontSize(10.5).TextColor(s.Palette.TextMuted)
+										components.Text("MB").FontSize(11).TextColor(s.Palette.TextMuted)
 										ui.Spacer()
 										components.Text(a.memo(func() string {
 											return fmt.Sprintf("已用 %d%%", int(math.Round(min(ratio.Get(), 1)*100)))
-										})).FontSize(10.5).TextColor(s.Palette.TextMuted)
+										})).FontSize(11).TextColor(s.Palette.TextMuted)
 									})
-									components.ProgressMemo(ratio).Label("缓存占用率").Style(s.Height(3))
+									components.ProgressMemo(ratio).Label("缓存占用率").Style(s.Height(4))
 									ui.Show(a.memo(func() bool { return ratio.Get() > 1 }), func() {
 										components.Text("已超过上限，下次启动或浏览时会清理旧缩略图。").
-											FontSize(10).TextColor(s.Palette.Danger)
+											FontSize(10.5).TextColor(s.Palette.Danger)
 									})
 								})
 							},
 						},
 						{
 							ID: "cache-clear", Title: "清理缩略图",
-							Description: fmt.Sprintf("%d 个缓存文件（thumbs 网格缩略图 + previews 查看器预览）；清理后会在浏览时重新生成", a.cacheInfo.Files),
+							Description: fmt.Sprintf("%d 个缓存文件（缩略图与查看器预览），清理后会在浏览时重新生成", a.cacheInfo.Files),
 							Keywords:    []string{"clear", "cache", "清理", "缓存"},
 							Leading:     settingsIcon(lucide.BrushCleaning()),
 							Stacked:     true,
@@ -539,7 +545,8 @@ func (a *App) settingsCategories() []components.SettingsCategory {
 // Lines gives the box room for a short list.
 func (a *App) archivePasswordsSetting() {
 	box := components.TextBox(&a.draftArchivePasswords, components.TextBoxOptions{Multiline: true})
-	box.Label("压缩包预设密码").Placeholder("每行一条密码").FillWidth()
+	box.Label("压缩包预设密码").Placeholder("每行一条密码").FillWidth().
+		Style(s.MinHeight(68), s.Align(s.Start))
 }
 
 // parseArchivePasswords splits the editor's text into the stored list. Blank
@@ -559,7 +566,7 @@ func parseArchivePasswords(text string) []string {
 
 func (a *App) viewerHoldZoomSetting() {
 	sel := components.Select(&a.draft.ViewerHoldZoom)
-	sel.Trigger.Width(180).Label("长按左键")
+	sel.Trigger.Width(200).Style(s.MinHeight(32)).Label("长按左键")
 	sel.Trigger.Children(func() {
 		components.Text(a.memo(func() string { return viewerHoldZoomName(a.draft.ViewerHoldZoom) })).SingleLine()
 	})
@@ -577,7 +584,7 @@ func (a *App) viewerHoldZoomSetting() {
 
 func (a *App) viewerHoldFitSetting() {
 	sel := components.Select(&a.draft.ViewerHoldFit)
-	sel.Trigger.Width(180).Label("长按右键")
+	sel.Trigger.Width(200).Style(s.MinHeight(32)).Label("长按右键")
 	sel.Trigger.Children(func() {
 		components.Text(a.memo(func() string { return viewerHoldFitName(a.draft.ViewerHoldFit) })).SingleLine()
 	})
@@ -617,7 +624,7 @@ func viewerHoldZoomName(key string) string {
 
 func (a *App) themeSetting() {
 	sel := components.Select(&a.draftTheme)
-	sel.Trigger.Width(180).Label("主题")
+	sel.Trigger.Width(200).Style(s.MinHeight(32)).Label("主题")
 	sel.Trigger.Children(func() {
 		components.Text(a.memo(func() string { return themeName(a.draftTheme) })).SingleLine()
 	})
@@ -638,8 +645,8 @@ func (a *App) interfaceFontSetting() {
 	t := c.Theme()
 	trigger := ui.ButtonBase().Label("界面字体")
 	trigger.Style(
-		s.Width(240), s.MinHeight(t.Space(7)), s.Padding(t.Space(1), t.Space(2.5)),
-		s.Radius(t.Space(1.5)), s.Align(s.Center), s.Gap(t.Space(1.5)),
+		s.Width(248), s.MinHeight(32), s.Padding(0, 10),
+		s.Radius(6), s.Align(s.Center), s.Justify(s.Center), s.Gap(6),
 		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
 		s.Hover(s.Background(s.Palette.SurfaceHover)), s.Pressed(s.Background(s.Palette.SurfacePressed)),
 		s.TextColor(s.Palette.Text),
@@ -647,7 +654,7 @@ func (a *App) interfaceFontSetting() {
 	trigger.Children(func() {
 		components.Text(a.memo(func() string {
 			return interfaceFontPreferenceLabel(a.draft.InterfaceFont)
-		})).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+		})).MaxWidth(204).SingleLine().Ellipsis("…")
 		components.Icon(lucide.ChevronDown()).Style(
 			s.Width(t.Space(3.5)), s.Height(t.Space(3.5)),
 			s.NoShrink(true), s.TextColor(s.Palette.TextMuted))
@@ -659,7 +666,7 @@ func (a *App) interfaceFontSetting() {
 
 func (a *App) sortSetting() {
 	sel := components.Select(&a.draftSort)
-	sel.Trigger.Width(160).Label("排序方式")
+	sel.Trigger.Width(200).Style(s.MinHeight(32)).Label("排序方式")
 	sel.Trigger.Children(func() {
 		components.Text(a.memo(func() string { return sortLabel(a.draftSort) })).SingleLine()
 	})
@@ -676,14 +683,14 @@ func (a *App) sortSetting() {
 }
 
 func (a *App) settingsSlider(value *float64, lo, hi, step float64, label, unit string) {
-	ui.Row().Style(s.Width(340), s.Gap(8), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(10), s.Align(s.Center)).Children(func() {
 		components.Slider(value, lo, hi, components.SliderOptions{Step: step}).Label(label).
 			Grow(1).MinWidth(0)
-		ui.Box().Style(s.Width(58), s.Height(22), s.Radius(7), s.Background(s.Palette.Background.Alpha(.55)), s.BorderWidth(1), s.BorderColor(s.Palette.
+		ui.Box().Style(s.Width(58), s.MinHeight(24), s.Radius(7), s.Background(s.Palette.Background.Alpha(.55)), s.BorderWidth(1), s.BorderColor(s.Palette.
 			Border.Alpha(.4)), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			components.Text(a.memo(func() string {
 				return fmt.Sprintf("%d %s", int(math.Round(*value)), unit)
-			})).FontSize(10.5).FontWeight(500).TextColor(s.Palette.TextMuted)
+			})).FontSize(11).FontWeight(500).TextColor(s.Palette.TextMuted)
 		})
 	})
 }
@@ -696,7 +703,7 @@ func (a *App) settingsCategoryIcon(id string, icon *ui.SVG) func(float32) {
 		if a.settingsUI.Category == id {
 			color = s.Palette.Accent
 		}
-		components.Icon(icon).Style(s.Width(size), s.Height(size), s.TextColor(color))
+		components.Icon(icon).Style(s.Width(size), s.Height(size), s.NoShrink(true), s.TextColor(color))
 	}
 }
 
