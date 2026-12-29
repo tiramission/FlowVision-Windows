@@ -31,7 +31,7 @@ irm https://github.com/tiramission/FlowVision-Windows/releases/latest/download/i
 
 ![暗色主题](docs/images/dark.jpg)
 
-界面是中性系统风格——灰白底配系统蓝强调色（浅色 `#0067c0`、深色 `#4cc2ff`），查看器为中性暗房。基于 MyGo 1.0 的信号驱动模型：视图只构建一次，只有变化的绑定重画。
+界面采用 MyGo `plugins/glass` 的 Liquid Glass 设计——随主题变化的柔和环境背景，侧栏、标题栏、工具栏、状态栏、弹窗和常用控件都是半透明磨砂玻璃，强调色为系统蓝（浅色 `#0067c0`、深色 `#4cc2ff`），查看器为中性暗房。基于 MyGo 1.0 的信号驱动模型：视图只构建一次，只有变化的绑定重画。
 
 ## 功能
 
