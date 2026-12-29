@@ -114,9 +114,10 @@ func viewerPalette() *ui.Theme {
 // a custom palette replaces Onevra's defaults.
 func applyThemePreferences(t *ui.Theme) {
 	// The interface font is an appearance preference like the palette, so it
-	// applies to the gallery and the viewer chrome alike.
+	// applies to the gallery and the viewer chrome alike. On a coarse display
+	// it steps aside for the platform's hinted font (interfaceFontAt).
 	c := ui.Current()
-	if family := interfaceFont(); family != "" {
+	if family := interfaceFontAt(c.Scale().Get()); family != "" {
 		t.Font = family
 	}
 	p := c.Preferences()

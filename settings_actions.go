@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"math"
 	"strings"
 
@@ -290,8 +291,41 @@ func (a *App) uiTheme() *ui.Theme {
 	case "light":
 		dark = false
 	}
+	// Hand the engine the same theme it already shows until one of its inputs
+	// changes. A fresh *ui.Theme on every refresh reads as a theme change to
+	// the engine, which then re-shapes and re-rasters every text on the frame
+	// after it: a full layout pass the refresh did not need.
+	key := themeCacheKey(dark)
+	if a.themeCache != nil && a.themeKey == key {
+		return a.themeCache
+	}
 	t := galleryPalette(dark)
 	applyThemePreferences(t)
+	a.themeCache, a.themeKey = t, key
+	return t
+}
+
+// themeCacheKey names everything a palette is built from, so a cached theme is
+// only reused while all of it is unchanged. The display's scale is part of it:
+// it decides which font family the interface draws in.
+func themeCacheKey(dark bool) string {
+	c := ui.Current()
+	p := c.Preferences()
+	return fmt.Sprintf("%t|%s|%g|%t|%g",
+		dark, interfaceFontAt(c.Scale().Get()), c.Scale().Get(), p.HighContrast, p.TextScale)
+}
+
+// darkroomTheme is the viewer's palette, built once per set of preferences for
+// the same reason as uiTheme: the engine must keep seeing one theme while
+// nothing about it changed.
+func (a *App) darkroomTheme() *ui.Theme {
+	key := themeCacheKey(true)
+	if a.viewerTheme != nil && a.viewerKey == key {
+		return a.viewerTheme
+	}
+	t := viewerPalette()
+	applyThemePreferences(t)
+	a.viewerTheme, a.viewerKey = t, key
 	return t
 }
 

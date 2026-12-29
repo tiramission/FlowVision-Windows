@@ -63,6 +63,47 @@ func interfaceFontPreferenceList() []string {
 	return interfaceFontPreference
 }
 
+// interfaceFontMinScale is the display scale from which MiSans is crisp enough
+// to draw the interface in.
+//
+// MiSans ships as a variable font with none of the hinting instructions
+// Windows expects: at a display scale of 1 (1 DIP = 1 device pixel), DirectWrite
+// lays each 9.5–13.5 px stem across two pixels at half coverage instead of
+// landing it on one, so the glyphs have no fully inked pixels at all — the
+// Chinese looks smeared and too bold, the Latin too light, and ClearType's
+// colour fringes show on every edge. Measured on the 13 px "全部" pill label:
+// MiSans closes no pixel below 27/255 luminance across a two pixel stem, while
+// Microsoft YaHei next to it keeps single pixel stems at full ink. Windows
+// offers the app no way to ask for grayscale antialiasing instead (the text
+// stack ignores SetFontRendering there), so the fix is to draw small text in
+// the platform's hinted font and keep MiSans for the scales it was designed
+// for, where the em is 1.25 device pixels per DIP and up.
+const interfaceFontMinScale = 1.25
+
+// interfaceFontAt is interfaceFont for a display of the given device scale, in
+// device pixels per DIP: the bundled MiSans steps aside on a display too coarse
+// to draw it crisply, as does a MiSans installed on the machine. A family named
+// by FLOWVISION_UI_FONT is the app's own diagnostic override and is used as
+// asked.
+func interfaceFontAt(scale float32) string {
+	name := interfaceFont()
+	if name == "" {
+		return ""
+	}
+	if scale <= 0 || scale >= interfaceFontMinScale {
+		return name
+	}
+	if strings.TrimSpace(os.Getenv("FLOWVISION_UI_FONT")) != "" {
+		return name
+	}
+	for _, f := range interfaceFontPreference {
+		if strings.EqualFold(f, name) {
+			return ""
+		}
+	}
+	return name
+}
+
 func fontSearchDirs() []string {
 	dir, err := mygo.App.Path(mygo.PathResources)
 	if err != nil || dir == "" {
@@ -114,7 +155,8 @@ func isFontFile(name string) bool {
 // frame already uses MiSans. The family name is known from the content of
 // resources/fonts, so no system font list is consulted here.
 func initFonts() {
-	loaded := loadInterfaceFonts(fontSearchDirs())
+	dirs := fontSearchDirs()
+	loaded := loadInterfaceFonts(dirs)
 	interfaceFontMu.Lock()
 	interfaceFontFile = loaded
 	interfaceFontMu.Unlock()

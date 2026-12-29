@@ -229,6 +229,14 @@ type App struct {
 
 	themeDetected bool
 	systemDark    bool
+	// themeCache/themeKey hold the gallery palette handed to the engine last,
+	// so a refresh that changes nothing about it reuses the same *ui.Theme
+	// instead of looking like a theme change. viewerTheme/viewerKey do the same
+	// for the viewer's darkroom palette.
+	themeCache  *ui.Theme
+	themeKey    string
+	viewerTheme *ui.Theme
+	viewerKey   string
 
 	contextIDs   []string
 	contextEmpty bool

@@ -37,9 +37,7 @@ func (a *App) view() {
 	ui.Effect(func() {
 		a.viewRev.Get()
 		if a.viewer.Open {
-			vt := viewerPalette()
-			applyThemePreferences(vt)
-			c.SetTheme(vt)
+			c.SetTheme(a.darkroomTheme())
 		} else {
 			c.SetTheme(a.uiTheme())
 		}
