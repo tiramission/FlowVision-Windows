@@ -223,7 +223,12 @@ func (a *App) gridView(tab *Tab) {
 	// the top and bottom margins live on the grid box, inside the scrollable
 	// content. That keeps the first row clear of the floating chrome while
 	// letting later rows slide underneath the glass bars and show through.
-	scroll := ui.ScrollView().Key("media-grid-scroll").Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(0)).TrackScroll(tab.Scroll)
+	// The scrollbar keeps clear of the same floating bars: the content may
+	// pass under the title/toolbar and status capsule, but the track and its
+	// thumb stay within the unobstructed band between them.
+	scroll := ui.ScrollView().Key("media-grid-scroll").Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(0)).
+		TrackScroll(tab.Scroll).
+		ScrollbarInsets(s.Pad(gridTopInset, 4, gridBottomInset, 0))
 	scroll.Children(func() {
 		// Keep the hit-test box at least as tall as the visible area between
 		// the chrome so a secondary click below the last row still reaches the
