@@ -54,7 +54,7 @@
 三处必须一致，发布 CI 会校验 tag 与 `mygo.json`：
 
 - `mygo.json` 的 `version`——打包版本的唯一来源
-- `main.go` 的 `devVersion`——`go build` 时的兜底
+- `internal/app/version.go` 的 `devVersion`——`go build` 时的兜底
 - `CHANGELOG.md` 的章节标题
 
 发布步骤见 [`docs/发布流程.md`](docs/发布流程.md)。
@@ -70,7 +70,7 @@
 
 ```powershell
 go build -tags mygo_nowebview ./...
-go test -tags mygo_nowebview -count=1 .
+go test -tags mygo_nowebview -count=1 ./...
 ```
 
 **构建 tag `mygo_nowebview` 是必须的。** 不带时 MyGo 会走 WebView 模式，二进制体积和依赖都不同。
@@ -87,7 +87,7 @@ go test -tags mygo_nowebview -count=1 .
 
 ### 文件布局
 
-根目录 `package main` 按职责分文件（状态、标签页、选择、设置、查看器、缩略图…），改哪块就找对应文件；文件清单见 [`docs/架构说明.md`](docs/架构说明.md)。界面控件在 `internal/components`，图标在 `internal/lucide`。
+根目录只保留 `main.go` 作为进程入口（`package main`，只调用 `app.Main()`）；应用实现在 `internal/app`（`package app`）内按职责分文件（状态、标签页、选择、设置、查看器、缩略图…），改哪块就找对应文件；文件清单见 [`docs/架构说明.md`](docs/架构说明.md)。界面控件在 `internal/components`，图标在 `internal/lucide`。
 
 ### 测试
 
