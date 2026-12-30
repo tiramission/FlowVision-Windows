@@ -185,6 +185,7 @@ func stubArchiveOpen(fn func(string) (archiveReader, error)) func() {
 
 // archiveOpen picks the reader by extension.
 func archiveOpen(container string) (archiveReader, error) {
+	archiveStatsAdd(&archiveStats.opens, 1)
 	switch strings.ToLower(filepath.Ext(container)) {
 	case ".zip", ".cbz":
 		return openZipArchive(container)
@@ -201,12 +202,14 @@ func archiveOpen(container string) (archiveReader, error) {
 // zipArchive reads zip and cbz. The central directory is read on open; the
 // payload is only touched when an entry is opened.
 type zipArchive struct {
-	f      *os.File
-	reader *yekazip.Reader
+	f         *os.File
+	reader    *yekazip.Reader
+	byName    map[string]*yekazip.File
+	encrypted bool
 }
 
 func openZipArchive(container string) (*zipArchive, error) {
-	f, err := os.Open(container)
+	f, err := openFileSharedDelete(container)
 	if err != nil {
 		return nil, err
 	}
@@ -220,8 +223,28 @@ func openZipArchive(container string) (*zipArchive, error) {
 		f.Close()
 		return nil, err
 	}
-	return &zipArchive{f: f, reader: r}, nil
+	z := &zipArchive{f: f, reader: r, byName: make(map[string]*yekazip.File, len(r.File))}
+	for _, entry := range r.File {
+		if entry.Flags&0x1 != 0 {
+			// Encrypted entries share mutable password state on the File;
+			// keep them out of the shared reader pool.
+			z.encrypted = true
+		}
+		name := pathCleanArchive(entry.Name)
+		if name == "" || entry.FileInfo().IsDir() {
+			continue
+		}
+		if _, exists := z.byName[name]; !exists {
+			z.byName[name] = entry
+		}
+	}
+	return z, nil
 }
+
+// sharedStreams reports whether open calls can run concurrently on this
+// reader. Plain zip entries use ReadAt on the underlying os.File; encrypted
+// ones mutate per-File password state in yeka/zip.
+func (z *zipArchive) sharedStreams() bool { return !z.encrypted }
 
 func (z *zipArchive) list() ([]archiveEntry, error) {
 	out := make([]archiveEntry, 0, len(z.reader.File))
@@ -243,33 +266,40 @@ func (z *zipArchive) list() ([]archiveEntry, error) {
 }
 
 func (z *zipArchive) open(entry string) (io.ReadCloser, error) {
-	for _, f := range z.reader.File {
-		if pathCleanArchive(f.Name) != entry || f.FileInfo().IsDir() {
-			continue
+	f := z.byName[entry]
+	if f == nil {
+		// Fallback for any zipArchive assembled outside openZipArchive.
+		for _, candidate := range z.reader.File {
+			if pathCleanArchive(candidate.Name) == entry && !candidate.FileInfo().IsDir() {
+				f = candidate
+				break
+			}
 		}
-		// A plain archive opens without a password. An encrypted one works
-		// down the settings list; the empty password is skipped because the
-		// plain open above already answered for it.
-		rc, err := f.Open()
+	}
+	if f == nil {
+		return nil, fs.ErrNotExist
+	}
+	// A plain archive opens without a password. An encrypted one works
+	// down the settings list; the empty password is skipped because the
+	// plain open above already answered for it.
+	rc, err := f.Open()
+	if err == nil {
+		return rc, nil
+	}
+	if !archiveUnlockError(err) {
+		return nil, err
+	}
+	for _, pw := range archivePasswords() {
+		f.SetPassword(pw)
+		rc, err = f.Open()
 		if err == nil {
 			return rc, nil
 		}
 		if !archiveUnlockError(err) {
 			return nil, err
 		}
-		for _, pw := range archivePasswords() {
-			f.SetPassword(pw)
-			rc, err = f.Open()
-			if err == nil {
-				return rc, nil
-			}
-			if !archiveUnlockError(err) {
-				return nil, err
-			}
-		}
-		return nil, errArchiveLocked
 	}
-	return nil, fs.ErrNotExist
+	return nil, errArchiveLocked
 }
 
 func (z *zipArchive) close() error {
@@ -297,29 +327,58 @@ func pathCleanArchive(name string) string {
 // sevenZipArchive reads 7z and cb7. The packed header is parsed on open, so a
 // header-encrypted archive needs its password before anything else works.
 type sevenZipArchive struct {
-	rc     *sevenzip.ReadCloser
+	f      *os.File
 	reader *sevenzip.Reader
+	byName map[string]*sevenzip.File
+}
+
+func wrapSevenZipArchive(f *os.File, reader *sevenzip.Reader) *sevenZipArchive {
+	s := &sevenZipArchive{f: f, reader: reader, byName: make(map[string]*sevenzip.File, len(reader.File))}
+	for _, entry := range reader.File {
+		name := pathCleanArchive(entry.Name)
+		if name == "" || entry.FileInfo().IsDir() {
+			continue
+		}
+		if _, exists := s.byName[name]; !exists {
+			s.byName[name] = entry
+		}
+	}
+	return s
 }
 
 func openSevenZipArchive(container string) (*sevenZipArchive, error) {
-	rc, err := sevenzip.OpenReader(container)
+	f, err := openFileSharedDelete(container)
+	if err != nil {
+		return nil, err
+	}
+	st, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	reader, err := sevenzip.NewReader(f, st.Size())
 	if err == nil {
-		return &sevenZipArchive{rc: rc, reader: &rc.Reader}, nil
+		return wrapSevenZipArchive(f, reader), nil
 	}
 	if !archiveUnlockError(err) {
+		f.Close()
 		return nil, err
 	}
 	for _, pw := range archivePasswords() {
-		rc, err = sevenzip.OpenReaderWithPassword(container, pw)
+		reader, err = sevenzip.NewReaderWithPassword(f, st.Size(), pw)
 		if err == nil {
-			return &sevenZipArchive{rc: rc, reader: &rc.Reader}, nil
+			return wrapSevenZipArchive(f, reader), nil
 		}
 		if !archiveUnlockError(err) {
+			f.Close()
 			return nil, err
 		}
 	}
+	f.Close()
 	return nil, errArchiveLocked
 }
+
+func (s *sevenZipArchive) sharedStreams() bool { return true }
 
 func (s *sevenZipArchive) list() ([]archiveEntry, error) {
 	out := make([]archiveEntry, 0, len(s.reader.File))
@@ -339,6 +398,9 @@ func (s *sevenZipArchive) list() ([]archiveEntry, error) {
 }
 
 func (s *sevenZipArchive) open(entry string) (io.ReadCloser, error) {
+	if f := s.byName[entry]; f != nil {
+		return f.Open()
+	}
 	for _, f := range s.reader.File {
 		if pathCleanArchive(f.Name) != entry || f.FileInfo().IsDir() {
 			continue
@@ -349,7 +411,7 @@ func (s *sevenZipArchive) open(entry string) (io.ReadCloser, error) {
 }
 
 func (s *sevenZipArchive) close() error {
-	return s.rc.Close()
+	return s.f.Close()
 }
 
 // ---------------------------------------------------------------- rar
@@ -454,14 +516,11 @@ func (r *rarArchive) open(entry string) (io.ReadCloser, error) {
 			// closes both.
 			return rc, nil
 		}
-		// Solid archives cannot seek: the stream passes through the payload
-		// of every earlier file on the way to the one asked for.
-		if !hdr.IsDir && hdr.UnPackedSize > 0 {
-			if _, err := io.CopyN(io.Discard, rc, hdr.UnPackedSize); err != nil {
-				rc.Close()
-				return nil, err
-			}
-		}
+		// Do not copy earlier payloads into io.Discard: rc.Next() already
+		// skips non-solid blocks, and rardecode itself drains the decoded
+		// data that a solid archive needs to pass through to reach this one.
+		// The old manual skip forced every preceding file through the
+		// decompressor a second time.
 	}
 	rc.Close()
 	return nil, fs.ErrNotExist
@@ -482,6 +541,11 @@ func (r *rarArchive) rarPassword() string {
 
 func (r *rarArchive) close() error { return nil }
 
+// rarArchive itself only holds the header snapshot and container path; each
+// open() builds an independent rardecode reader, so sharing the object across
+// pooled users is safe. The byte stream work is serialized by the archive gate.
+func (r *rarArchive) sharedStreams() bool { return true }
+
 // archiveWalkRecursive flattens one archive for the host folder's recursive
 // wall. It returns one synthetic entry per media file inside; the path is the
 // virtual one, built on the container given.
@@ -491,23 +555,18 @@ type archiveFlatEntry struct {
 }
 
 func archiveWalkRecursive(container string) []archiveFlatEntry {
-	rd, err := archiveOpenFn(container)
+	idx, err := archiveIndexFor(container)
 	if err != nil {
 		return nil
 	}
-	defer rd.close()
-	all, err := rd.list()
-	if err != nil {
-		return nil
-	}
-	out := make([]archiveFlatEntry, 0, len(all))
-	for _, e := range all {
+	out := make([]archiveFlatEntry, 0, len(idx.entries))
+	idx.tree.walkFiles("", func(e archiveEntry) bool {
 		if e.IsDir {
-			continue
+			return true
 		}
 		kind, _ := classify(e.Name)
 		if kind == "other" {
-			continue
+			return true
 		}
 		entry := e
 		out = append(out, archiveFlatEntry{
@@ -516,7 +575,8 @@ func archiveWalkRecursive(container string) []archiveFlatEntry {
 				return archiveEntryPath(c, entry.Name)
 			},
 		})
-	}
+		return true
+	})
 	return out
 }
 
@@ -546,81 +606,45 @@ func archiveBrowse(req BrowseRequest) DirResult {
 		res.Parent = archiveParentPath(req.Path)
 	}
 
-	// The index is cached by container identity: the same package is browsed
-	// repeatedly (the grid, a viewer step, a preload query) and re-reading it
-	// each time was the bulk of the cost — a RAR re-walks every header on
-	// every open.
-	all, err := archiveList(container)
+	// The index is cached by container identity and carries a prebuilt
+	// directory tree, so browsing one subfolder no longer scans every entry
+	// in the container. Dimensions come from persisted metadata or from the
+	// visible card's thumbnail render; Browse itself never opens entries.
+	idx, err := archiveIndexFor(container)
 	if err != nil {
 		res.Error = archiveUserError(err)
 		return res
 	}
 
-	prefix := ""
-	if entry != "" {
-		prefix = entry + "/"
-	}
-
 	var list []*Item
-	seenDirs := map[string]bool{}
-
-	for _, e := range all {
-		if !strings.HasPrefix(e.Name, prefix) {
-			continue
+	dimView := newArchiveDimView(container)
+	appendFile := func(e archiveEntry) bool {
+		kind, _ := classify(e.Name)
+		if kind == "other" && !req.ShowOther {
+			return true
 		}
-		rest := e.Name[len(prefix):]
-		if rest == "" {
-			continue
-		}
-		if req.Recursive {
-			// The wall carries files only, like the local walker: a folder
-			// inside the archive would repeat navigation, not show media.
-			if e.IsDir {
-				continue
-			}
-			kind, _ := classify(e.Name)
-			if kind == "other" && !req.ShowOther {
-				continue
-			}
-			list = append(list, items.internArchive(container, e))
+		it := items.internArchive(container, e)
+		applyArchiveCachedDimView(dimView, e.Name, it)
+		list = append(list, it)
+		return len(list) <= req.Limit
+	}
+	if req.Recursive {
+		// The wall carries files only, like the local walker: a folder
+		// inside the archive would repeat navigation, not show media.
+		idx.tree.walkFiles(entry, appendFile)
+	} else if node := idx.tree.dir(entry); node != nil {
+		for _, dir := range node.folders {
+			list = append(list, items.internArchiveDir(container, dir))
 			if len(list) > req.Limit {
 				break
 			}
-			continue
 		}
-		if e.IsDir {
-			// A direct child directory becomes a card; anything deeper
-			// belongs to that card, not to this listing.
-			if i := strings.IndexByte(rest, '/'); i < 0 {
-				if !seenDirs[rest] {
-					seenDirs[rest] = true
-					list = append(list, items.internArchiveDir(container, e.Name))
-					if len(list) > req.Limit {
-						break
-					}
-				}
-			}
-			continue
-		}
-		if i := strings.IndexByte(rest, '/'); i >= 0 {
-			// A file below a subfolder emits that subfolder once.
-			dir := prefix + rest[:i]
-			if !seenDirs[dir] {
-				seenDirs[dir] = true
-				list = append(list, items.internArchiveDir(container, dir))
-				if len(list) > req.Limit {
+		if len(list) <= req.Limit {
+			for _, e := range node.files {
+				if !appendFile(e) {
 					break
 				}
 			}
-			continue
-		}
-		kind, _ := classify(e.Name)
-		if kind == "other" && !req.ShowOther {
-			continue
-		}
-		list = append(list, items.internArchive(container, e))
-		if len(list) > req.Limit {
-			break
 		}
 	}
 
@@ -641,11 +665,26 @@ func archiveBrowse(req BrowseRequest) DirResult {
 	}
 	res.Items = list
 	res.Total = len(list)
-	if !req.SkipDims {
-		fillDimsArchive(list, 160)
-	}
 	res.ElapsedMS = time.Since(started).Milliseconds()
+	archiveTracef("browse %s: %d items in %dms", req.Path, len(list), res.ElapsedMS)
 	return res
+}
+
+// applyArchiveCachedDim fills an archive item's dimensions from the persisted
+// metadata cache (or the in-memory dim cache) without opening the entry.
+func applyArchiveCachedDim(container, entry string, it *Item) {
+	applyArchiveCachedDimView(newArchiveDimView(container), entry, it)
+}
+
+func applyArchiveCachedDimView(view archiveDimView, entry string, it *Item) {
+	if it == nil || it.Kind != "image" || it.W > 0 || it.H > 0 {
+		return
+	}
+	if d, ok := view.get(entry); ok && d.W > 0 {
+		it.W, it.H, it.Orient = d.W, d.H, d.Orient
+		it.HasThumb = d.Thumb
+		dimCache.Store(dimKey{it.Path, it.Mtime}, d)
+	}
 }
 
 // archiveUserError turns a reader error into what the grid shows.
@@ -654,36 +693,6 @@ func archiveUserError(err error) string {
 		return "压缩包已加密，预设密码都不匹配"
 	}
 	return "无法打开压缩包：" + err.Error()
-}
-
-// fillDimsArchive reads image headers for the first budget items. The probe
-// streams from the archive the same way imageDims does for local files.
-func fillDimsArchive(list []*Item, budget int) {
-	ch := make(chan *Item, len(list))
-	for _, it := range list {
-		if it.Kind != "image" || it.W > 0 || budget <= 0 {
-			continue
-		}
-		budget--
-		ch <- it
-	}
-	close(ch)
-	workers := 4
-	var wg sync.WaitGroup
-	for i := 0; i < workers; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for it := range ch {
-				d := imageDims(it.Path, it.Mtime)
-				if d.W > 0 {
-					it.W, it.H, it.Orient = d.W, d.H, d.Orient
-					it.HasThumb = d.Thumb
-				}
-			}
-		}()
-	}
-	wg.Wait()
 }
 
 // ---------------------------------------------------------------- store
@@ -768,31 +777,53 @@ func archiveStream(vpath string) (io.ReadCloser, error) {
 	if entry == "" {
 		return nil, fmt.Errorf("压缩包根不是文件")
 	}
-	rd, err := archiveOpenFn(container)
+	// Per-container gate: RAR opens serialize, ZIP/7z allow a few parallel
+	// entry streams.
+	releaseGate := acquireArchiveGate(container)
+	rd, releaseReader, err := acquireArchiveReader(container)
 	if err != nil {
+		releaseGate()
 		return nil, err
 	}
 	rc, err := rd.open(entry)
 	if err != nil {
-		rd.close()
+		releaseReader()
+		releaseGate()
 		return nil, err
 	}
-	return &archiveOwnedStream{rc: rc, rd: rd}, nil
+	archiveStatsAdd(&archiveStats.streamOpens, 1)
+	return &archiveOwnedStream{rc: rc, release: releaseReader, gate: releaseGate}, nil
 }
 
-// archiveOwnedStream ties the reader's lifetime to the entry's: closing the
-// entry releases the container handle too.
+// archiveOwnedStream ties the pooled reader reference and container gate to
+// the entry stream's lifetime. Closing the entry releases all three.
 type archiveOwnedStream struct {
-	rc io.ReadCloser
-	rd archiveReader
+	rc      io.ReadCloser
+	release func()
+	gate    func()
+	once    sync.Once
+	err     error
 }
 
-func (s *archiveOwnedStream) Read(p []byte) (int, error) { return s.rc.Read(p) }
+func (s *archiveOwnedStream) Read(p []byte) (int, error) {
+	n, err := s.rc.Read(p)
+	if n > 0 {
+		archiveStatsAdd(&archiveStats.bytesRead, int64(n))
+	}
+	return n, err
+}
 
 func (s *archiveOwnedStream) Close() error {
-	err := s.rc.Close()
-	_ = s.rd.close()
-	return err
+	s.once.Do(func() {
+		s.err = s.rc.Close()
+		if s.release != nil {
+			s.release()
+		}
+		if s.gate != nil {
+			s.gate()
+		}
+	})
+	return s.err
 }
 
 // archiveEntryName is the file name part of a virtual archive path.

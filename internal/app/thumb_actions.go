@@ -53,7 +53,10 @@ func (a *App) ensureThumb(it *Item, size int, priority float64, frame uint64) {
 		return
 	}
 	a.submitThumbTask(key+"|f", key, it, size, priority, frame, thumbStageFinal, false)
-	if e := a.thumbs[key]; e == nil && it.HasThumb {
+	// Archive entries decode in one container pass: dimensions, embedded
+	// shortcut and the final card all come from that stream. A separate
+	// embedded preview would open the entry a second time for no gain.
+	if e := a.thumbs[key]; e == nil && it.HasThumb && !isArchivePath(it.Path) {
 		previewSize := size
 		if previewSize > 160 {
 			previewSize = 160
@@ -151,7 +154,7 @@ func (a *App) thumbCacheWorker() {
 // become a second decoder. It reports whether the card was answered here.
 func (a *App) serveCachedCard(task *thumbTask) bool {
 	if data, ok := readThumbCache(task.item, task.size); ok {
-		a.postThumbResult(task, data, nil, a.thumbFastQueue)
+		a.postThumbResult(task, data, nil, dimInfo{}, a.thumbFastQueue)
 		return true
 	}
 	a.thumbFastQueue.done(task.key)
@@ -190,6 +193,10 @@ func (a *App) pumpThumbPrefetch(t *Tab) {
 		// A whole-folder fill over SMB would saturate the share and the
 		// cache budget alike; network folders fill as they scroll.
 		isRemotePath(t.Path) ||
+		// Background fills never touch archive entries: each card needs a
+		// container stream (RAR rescans from the start), so archives warm
+		// only as their cards become visible.
+		isArchivePath(t.Path) ||
 		// A folder past the limit would fill hundreds of pictures the user may
 		// never reach; it fills as it scrolls instead.
 		a.settings.ThumbPrefetchMax > 0 && len(t.All) > a.settings.ThumbPrefetchMax {
@@ -217,6 +224,11 @@ func (a *App) pumpThumbPrefetch(t *Tab) {
 		it := t.All[a.prefetchNext]
 		a.prefetchNext++
 		if it.Kind != "image" && it.Kind != "video" {
+			continue
+		}
+		if isArchivePath(it.Path) {
+			// Recursive walls can contain archive media; leave those to
+			// visible cards as well.
 			continue
 		}
 		key := thumbKey(it, size)
@@ -356,17 +368,18 @@ func (a *App) runThumbTask(task *thumbTask) {
 	}
 	var data []byte
 	var src image.Image
+	var dims dimInfo
 	if task.stage == thumbStagePreview {
 		data, _ = embeddedThumbPreview(task.item, task.size)
 	} else {
 		// The pixels come back whenever the backend had them anyway, which is
 		// every card that is rendered rather than read from the cache.
 		rendered, err := renderThumbForCard(context.Background(), task.item, task.size)
-		data, src = rendered.Data, rendered.Img
+		data, src, dims = rendered.Data, rendered.Img, rendered.Dims
 		if err != nil {
 			data = nil
 		}
-		a.postThumbResult(task, data, src, a.thumbQueue)
+		a.postThumbResult(task, data, src, dims, a.thumbQueue)
 		if err == nil && !rendered.Cached && len(rendered.Data) > 0 {
 			// After the bitmap has been handed over: the picture reaches the
 			// screen before the worker spends time on its own cache file.
@@ -374,13 +387,15 @@ func (a *App) runThumbTask(task *thumbTask) {
 		}
 		return
 	}
-	a.postThumbResult(task, data, src, a.thumbQueue)
+	a.postThumbResult(task, data, src, dims, a.thumbQueue)
 }
 
 // postThumbResult turns encoded card bytes into the in-memory bitmap and hands
 // them to the window thread. q is the lane the task came from, so its running
-// marker is cleared on the right queue.
-func (a *App) postThumbResult(task *thumbTask, data []byte, src image.Image, q *thumbQueue) {
+// marker is cleared on the right queue. dims carries dimensions already known
+// by the renderer; archive cards use it so the result never opens the entry a
+// second time through imageDims.
+func (a *App) postThumbResult(task *thumbTask, data []byte, src image.Image, dims dimInfo, q *thumbQueue) {
 	var bmp *ui.Bitmap
 	var err error
 	if task.stage == thumbStageFinal && src != nil {
@@ -395,8 +410,8 @@ func (a *App) postThumbResult(task *thumbTask, data []byte, src image.Image, q *
 			bmp, err = ui.DecodeBitmap(data)
 		}
 	}
-	d := dimInfo{}
-	if err == nil && task.stage == thumbStageFinal && task.item.Kind == "image" {
+	d := dims
+	if err == nil && task.stage == thumbStageFinal && task.item.Kind == "image" && d.W <= 0 {
 		d = imageDims(task.item.Path, task.item.Mtime)
 	}
 	if q == nil {

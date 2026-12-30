@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Media Foundation plays files, not streams: a zip entry's deflate stream has
@@ -21,6 +22,12 @@ import (
 
 var archiveVideoMu sync.Mutex
 var archiveVideoLive = map[string]string{} // temp path -> vpath
+
+// archiveVideoThumbMaxBytes caps how much compressed video a thumbnail is
+// allowed to unpack. Movies inside archives used to be fully decompressed to
+// %TEMP% just to grab one frame; past this cap the card keeps its placeholder
+// and the viewer still extracts on demand when the user actually plays it.
+const archiveVideoThumbMaxBytes = 48 << 20
 
 // archiveVideoExtract writes one entry to a temporary file. cleanup deletes
 // it; the caller must run it exactly once when done reading.
@@ -40,7 +47,10 @@ func archiveVideoExtract(vpath string) (path string, cleanup func(), err error) 
 		return "", nil, err
 	}
 	name := tmp.Name()
-	if _, err := io.Copy(tmp, src); err != nil {
+	n, err := io.Copy(tmp, src)
+	archiveStatsAdd(&archiveStats.videoExtracts, 1)
+	archiveStatsAdd(&archiveStats.videoExtractBytes, n)
+	if err != nil {
 		tmp.Close()
 		_ = os.Remove(name)
 		return "", nil, err
@@ -150,3 +160,31 @@ func dropArchiveEntryCopies() {
 }
 
 const archiveEntryPrefix = "flowvision-entry-"
+
+// cleanupStaleArchiveTemps removes extraction leftovers from earlier runs.
+// Only files with our own prefixes and older than a day are touched, so an
+// extraction in another running instance or a fresh crash file stays intact.
+func cleanupStaleArchiveTemps() {
+	dir := os.TempDir()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-24 * time.Hour)
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, archiveVideoPrefix) && !strings.HasPrefix(name, archiveEntryPrefix) {
+			continue
+		}
+		p := filepath.Join(dir, name)
+		info, err := e.Info()
+		if err != nil || info.ModTime().After(cutoff) {
+			continue
+		}
+		if e.IsDir() {
+			_ = os.RemoveAll(p)
+		} else {
+			_ = os.Remove(p)
+		}
+	}
+}

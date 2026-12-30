@@ -34,6 +34,7 @@ func probeImageDims(path string) dimInfo {
 		// The entry streams out of the container; the probe needs the same
 		// seekable prefix the decoder will ask for, so read it once into
 		// memory. Archive images are small next to the photos on a share.
+		archiveStatsAdd(&archiveStats.dimProbes, 1)
 		rc, err := archiveStream(path)
 		if err != nil {
 			return dimInfo{}
@@ -52,7 +53,15 @@ func probeImageDims(path string) dimInfo {
 		defer file.Close()
 		f = file
 	}
-	return dimsFromReader(f, path)
+	d := dimsFromReader(f, path)
+	if d.W > 0 && isArchivePath(path) {
+		// Persist the answer so a later browse paints the card at the right
+		// aspect without opening the entry again.
+		if container, entry, err := archiveParts(path); err == nil {
+			rememberArchiveDim(container, entry, d)
+		}
+	}
+	return d
 }
 
 // dimsFromReader is the shared half of the probe: dimensions plus the EXIF

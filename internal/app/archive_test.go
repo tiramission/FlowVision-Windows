@@ -784,8 +784,9 @@ func TestArchiveIndexIsCached(t *testing.T) {
 }
 
 func TestArchiveSkipDimsLeavesSizesUnread(t *testing.T) {
-	// A preload query or a viewer step needs the names, not the card aspect:
-	// inside an archive the probe decompresses a slice of every picture.
+	// Archive Browse never opens entries synchronously: dimensions arrive with
+	// the visible card's thumbnail render or from persisted metadata. Both
+	// SkipDims and the normal path must return zero dimensions for fresh items.
 	forgetAllArchiveIndexes()
 	defer forgetAllArchiveIndexes()
 	jpegData := encodeTestJPEG(t, 64, 48, color.RGBA{200, 100, 50, 255})
@@ -802,18 +803,23 @@ func TestArchiveSkipDimsLeavesSizesUnread(t *testing.T) {
 			t.Fatalf("%s got dimensions %dx%d despite SkipDims", it.Name, it.W, it.H)
 		}
 	}
-	// The normal path still probes: the grid needs the aspect.
+	// The normal path must be just as fast: dimensions are no longer probed
+	// during Browse (the old fillDimsArchive opened every entry).
 	full := (FS{}).Browse(BrowseRequest{Path: root, Limit: 100})
 	if full.Error != "" {
 		t.Fatalf("browse error: %s", full.Error)
 	}
-	found := false
 	for _, it := range full.Items {
-		if it.Kind == "image" && it.W == 64 && it.H == 48 {
-			found = true
+		if it.Kind == "image" && (it.W != 0 || it.H != 0) {
+			t.Fatalf("%s got synchronous dimensions %dx%d from Browse", it.Name, it.W, it.H)
 		}
 	}
-	if !found {
-		t.Fatal("the normal browse did not probe dimensions")
+	// An explicit metadata probe still works and reports the real size.
+	if len(full.Items) == 0 {
+		t.Fatal("no items returned")
+	}
+	d := imageDims(full.Items[0].Path, full.Items[0].Mtime)
+	if d.W != 64 || d.H != 48 {
+		t.Fatalf("imageDims = %dx%d, want 64x48", d.W, d.H)
 	}
 }

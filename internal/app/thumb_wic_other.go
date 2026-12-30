@@ -10,3 +10,7 @@ import "fmt"
 func wicThumb(it *Item, size int) (thumbRender, error) {
 	return thumbRender{}, fmt.Errorf("WIC is only available on Windows")
 }
+
+func wicThumbBytes(data []byte, d dimInfo, size int) (thumbRender, error) {
+	return thumbRender{}, fmt.Errorf("WIC is only available on Windows")
+}

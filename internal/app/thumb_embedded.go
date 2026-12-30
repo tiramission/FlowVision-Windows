@@ -67,40 +67,51 @@ func embeddedThumbPreview(it *Item, size int) ([]byte, error) {
 // not, this reports failure and the caller pulls the file. Nothing is read
 // here: the prefix is already in hand.
 func remoteEmbeddedFinal(it *Item, head []byte, d dimInfo, size int) ([]byte, error) {
+	r, err := embeddedRenderFromHead(it, head, d, size)
+	return r.Data, err
+}
+
+// embeddedRenderFromHead decodes the EXIF IFD1 thumbnail from a prefix that is
+// already in memory. Both remote pictures and archive entries call this before
+// paying for a full decode. The same three-quarter rule as the local WIC path
+// applies: a smaller thumbnail would look visibly soft at card size.
+func embeddedRenderFromHead(it *Item, head []byte, d dimInfo, size int) (thumbRender, error) {
 	if !isJPEG(it.Path) {
-		return nil, fmt.Errorf("not a JPEG")
+		return thumbRender{}, fmt.Errorf("not a JPEG")
 	}
 	ex := readExifFile(bytes.NewReader(head))
 	if len(ex.Thumb) == 0 {
-		return nil, fmt.Errorf("no embedded thumbnail")
+		return thumbRender{}, fmt.Errorf("no embedded thumbnail")
 	}
 	src, _, err := image.Decode(bytes.NewReader(ex.Thumb))
 	if err != nil {
-		return nil, err
+		return thumbRender{}, err
 	}
 	sw, sh := src.Bounds().Dx(), src.Bounds().Dy()
 	if sw <= 0 || sh <= 0 {
-		return nil, fmt.Errorf("empty embedded thumbnail")
+		return thumbRender{}, fmt.Errorf("empty embedded thumbnail")
 	}
-	if d.Orient == 0 {
+	if d.W <= 0 || d.H <= 0 {
+		d = dimInfo{W: sw, H: sh, Orient: ex.Orientation}
+		if d.Orient >= 5 && d.Orient <= 8 {
+			d.W, d.H = sh, sw
+		}
+	} else if d.Orient == 0 {
 		d.Orient = ex.Orientation
 	}
 	targetW, targetH, _ := thumbTargetSize(src, d, size)
 	if targetW <= 0 || targetH <= 0 {
-		return nil, fmt.Errorf("bad thumbnail target")
+		return thumbRender{}, fmt.Errorf("bad thumbnail target")
 	}
-	// The same rule the local WIC path applies: a thumbnail below three
-	// quarters of the card is visibly soft at final size, so it stays a
-	// preview and the real decode decides.
 	if sw*4 < targetW*3 || sh*4 < targetH*3 {
-		return nil, fmt.Errorf("embedded thumbnail too small")
+		return thumbRender{}, fmt.Errorf("embedded thumbnail too small")
 	}
 	dst := thumbnailImage(src, d, size)
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 84}); err != nil {
-		return nil, err
+		return thumbRender{}, err
 	}
-	return buf.Bytes(), nil
+	return thumbRender{Data: buf.Bytes(), Img: dst, Dims: d}, nil
 }
 
 // readEmbeddedJPEG is a tiny helper used by tests and diagnostics; it reads an

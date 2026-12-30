@@ -375,6 +375,7 @@ func (FS) Browse(req BrowseRequest) DirResult {
 				if !req.ShowHidden && isHidden(p) {
 					return nil
 				}
+				dimView := newArchiveDimView(p)
 				for _, fe := range archiveWalkRecursive(p) {
 					vpath := fe.virtual(p)
 					kind, _ := classify(vpath)
@@ -386,6 +387,7 @@ func (FS) Browse(req BrowseRequest) DirResult {
 					}
 					seen[vpath] = true
 					it := items.internArchive(p, fe.entry)
+					applyArchiveCachedDimView(dimView, fe.entry.Name, it)
 					list = append(list, it)
 					if len(list) > req.Limit {
 						return errLimitReached

@@ -90,9 +90,11 @@ func hresultErr(what string, v uintptr) error {
 }
 
 var (
-	ole32                = syscall.NewLazyDLL("ole32.dll")
-	procCoCreateInstance = ole32.NewProc("CoCreateInstance")
-	procCoInitializeEx   = ole32.NewProc("CoInitializeEx")
+	ole32                 = syscall.NewLazyDLL("ole32.dll")
+	procCoCreateInstance  = ole32.NewProc("CoCreateInstance")
+	procCoInitializeEx    = ole32.NewProc("CoInitializeEx")
+	shlwapi               = syscall.NewLazyDLL("shlwapi.dll")
+	procSHCreateMemStream = shlwapi.NewProc("SHCreateMemStream")
 )
 
 func coCreateInstance(clsid, iid *wicGUID, out *uintptr) error {
@@ -407,6 +409,129 @@ func wicThumb(it *Item, size int) (thumbRender, error) {
 		return thumbRender{}, fmt.Errorf("WIC produced no JPEG")
 	}
 	return out, nil
+}
+
+// wicThumbBytes decodes an image that is already in memory (an archive entry's
+// decompressed bytes) through WIC's IStream decoder. It mirrors wicThumb's
+// embedded-thumbnail preference, DCT-scaled decode and scaler fallback without
+// needing a real file path.
+func wicThumbBytes(data []byte, d dimInfo, size int) (thumbRender, error) {
+	if len(data) == 0 {
+		return thumbRender{}, fmt.Errorf("WIC: empty memory stream")
+	}
+	var out thumbRender
+	err := withWIC(func() error {
+		factory, err := wicCreateFactory()
+		if err != nil {
+			return err
+		}
+		defer factory.release()
+
+		stream, err := wicMemStream(data)
+		if err != nil {
+			return err
+		}
+		defer stream.release()
+
+		var decoder uintptr
+		hr := factory.call(4,
+			uintptr(stream),
+			0, // vendor
+			0, // WICDecodeMetadataCacheOnDemand
+			uintptr(unsafe.Pointer(&decoder)),
+		)
+		if !hresultOK(hr) || decoder == 0 {
+			return hresultErr("CreateDecoderFromStream", hr)
+		}
+		dec := comPtr(decoder)
+		defer dec.release()
+
+		var frame uintptr
+		hr = dec.call(13, 0, uintptr(unsafe.Pointer(&frame)))
+		if !hresultOK(hr) || frame == 0 {
+			return hresultErr("IWICBitmapDecoder.GetFrame", hr)
+		}
+		fr := comPtr(frame)
+		defer fr.release()
+
+		src := fr
+		var embedded uintptr
+		hr = dec.call(11, uintptr(unsafe.Pointer(&embedded)))
+		if hresultOK(hr) && embedded != 0 {
+			src = comPtr(embedded)
+			defer src.release()
+		}
+		srcW, srcH, err := wicSize(src)
+		if err != nil {
+			return err
+		}
+		orient := 1
+		if d.Orient >= 2 && d.Orient <= 8 {
+			orient = d.Orient
+		}
+		rawW, rawH, finalW, finalH := wicTargetSize(srcW, srcH, orient, size)
+		if rawW <= 0 || rawH <= 0 {
+			return fmt.Errorf("bad target size")
+		}
+		var img image.Image
+		useEmbedded := src != fr && srcW >= rawW*3/4 && srcH >= rawH*3/4
+		if useEmbedded && (srcW > rawW || srcH > rawH) {
+			if scaled, ok := wicScale(factory, src, rawW, rawH); ok {
+				src = scaled
+				defer src.release()
+			}
+		}
+		if !useEmbedded {
+			if reduced, ok := wicScaledDecode(fr, rawW*2, rawH*2); ok {
+				img = reduced
+			} else {
+				scaled, ok := wicScale(factory, fr, rawW, rawH)
+				if !ok {
+					return fmt.Errorf("WIC scaler unavailable")
+				}
+				src = scaled
+				defer src.release()
+			}
+		}
+		if img == nil {
+			img, err = wicImage(src)
+			if err != nil {
+				return err
+			}
+		}
+		dst := thumbnailImage(img, dimInfo{W: finalW, H: finalH, Orient: orient}, size)
+		var buf bytes.Buffer
+		if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 84}); err != nil {
+			return err
+		}
+		out = thumbRender{Data: buf.Bytes(), Img: dst}
+		// SHCreateMemStream may retain a pointer to the initial buffer for
+		// the lifetime of the stream; keep the Go slice alive until all COM
+		// calls above have finished.
+		runtime.KeepAlive(data)
+		return nil
+	})
+	if err != nil {
+		return thumbRender{}, err
+	}
+	if len(out.Data) == 0 {
+		return thumbRender{}, fmt.Errorf("WIC produced no JPEG")
+	}
+	return out, nil
+}
+
+func wicMemStream(data []byte) (comPtr, error) {
+	if len(data) == 0 {
+		return 0, fmt.Errorf("empty stream")
+	}
+	r, _, _ := procSHCreateMemStream.Call(
+		uintptr(unsafe.Pointer(&data[0])),
+		uintptr(len(data)),
+	)
+	if r == 0 {
+		return 0, fmt.Errorf("SHCreateMemStream failed")
+	}
+	return comPtr(r), nil
 }
 
 // wicScaledDecode asks the decoder itself for a reduced frame. A JPEG decoder

@@ -63,6 +63,7 @@ func Main() {
 	cliPath = detectCLIPath()
 	startPath = resolveStartPath()
 	initThumbs()
+	go cleanupStaleArchiveTemps()
 	initFonts()
 	initRemoteConnections()
 
@@ -95,8 +96,12 @@ func Main() {
 		os.Exit(1)
 	}
 	// Entry copies were handed to other programs; nothing will read them once
-	// this process is gone.
+	// this process is gone. Also flush coalesced archive metadata and release
+	// pooled container handles.
 	dropArchiveEntryCopies()
+	dropArchiveVideos()
+	flushArchiveDimsCache()
+	closeArchivePool()
 }
 
 func initLog() {

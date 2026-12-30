@@ -84,7 +84,8 @@ func initThumbs() {
 	// makes both the folder and the cleanup readable.
 	thumbDir = filepath.Join(cacheDir, "thumbs")
 	previewDir = filepath.Join(cacheDir, "previews")
-	for _, dir := range []string{thumbDir, previewDir} {
+	archiveIndexDir = filepath.Join(cacheDir, "archive-index")
+	for _, dir := range []string{thumbDir, previewDir, archiveIndexDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			logf("thumbs: mkdir %s: %v", dir, err)
 		}
@@ -338,6 +339,11 @@ type thumbRender struct {
 	// Cached marks bytes that came from disk, so the caller knows there is
 	// nothing left to write.
 	Cached bool
+	// Dims carries the source image's upright dimensions when the renderer
+	// already knows them. postThumbResult uses it instead of asking
+	// imageDims again, which for an archive entry would be another container
+	// open.
+	Dims dimInfo
 }
 
 // bytesThumb adapts a renderer that only produces bytes.
@@ -367,11 +373,10 @@ func renderStill(it *Item, size int) (thumbRender, error) {
 		return renderThumbRemote(it, size)
 	}
 	if isArchivePath(it.Path) {
-		// An archive entry has no local path either. WIC and the Shell
-		// provider would each be opened and rejected, twice per card, before
-		// the Go decoder ran: the virtual path cannot name a file to either
-		// of them. Decode the stream directly.
-		return renderThumbGo(it, size)
+		// An archive entry has no local path; a single stream from the
+		// container feeds dimensions, EXIF, an embedded-thumbnail shortcut,
+		// WIC's memory-stream decoder and the Go decoder fallback.
+		return renderThumbArchive(it, size)
 	}
 	switch thumbBackendMode() {
 	case "go":
@@ -426,7 +431,7 @@ func renderThumbRemote(it *Item, size int) (thumbRender, error) {
 			dimCache.Store(dimKey{it.Path, it.Mtime}, d)
 		}
 		if data, err := remoteEmbeddedFinal(it, head, d, size); err == nil {
-			return thumbRender{Data: data, Cached: true}, nil
+			return thumbRender{Data: data, Cached: true, Dims: d}, nil
 		}
 	}
 	if r, err := renderThumbGo(it, size); err == nil {
@@ -454,6 +459,9 @@ func thumbBackendMode() string {
 
 // renderThumbGo is the original pure-Go path and the final fallback.
 func renderThumbGo(it *Item, size int) (thumbRender, error) {
+	if isArchivePath(it.Path) {
+		return renderThumbArchive(it, size)
+	}
 	d := imageDims(it.Path, it.Mtime)
 	if d.W <= 0 || d.H <= 0 {
 		return thumbRender{}, fmt.Errorf("unsupported image format: %s", it.Ext)
@@ -475,7 +483,7 @@ func renderThumbGo(it *Item, size int) (thumbRender, error) {
 	if err := jpeg.Encode(&buf, dst, &jpeg.Options{Quality: 84}); err != nil {
 		return thumbRender{}, err
 	}
-	return thumbRender{Data: buf.Bytes(), Img: dst}, nil
+	return thumbRender{Data: buf.Bytes(), Img: dst, Dims: d}, nil
 }
 
 func clampF(v, lo, hi float64) float64 {
@@ -579,6 +587,12 @@ func videoFrame(it *Item, size int) ([]byte, error) {
 		}
 		source = url
 	} else if isArchivePath(it.Path) {
+		// Never fully decompress a movie just to grab a card frame: large
+		// archive videos keep their placeholder. The viewer still extracts
+		// the entry on demand when the user opens it.
+		if it.Size > archiveVideoThumbMaxBytes {
+			return nil, fmt.Errorf("压缩包内视频过大（%d MB），跳过缩略图", it.Size>>20)
+		}
 		// ffmpeg reads files, not streams either. This worker gets its own
 		// copy and deletes it after the frames are grabbed.
 		tmp, cleanup, err := archiveVideoExtract(it.Path)
@@ -703,6 +717,12 @@ func clearThumbCache() (bool, error) {
 			_ = os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
+	if clearArchiveMetadataDisk() {
+		cleared = true
+	}
+	// Also drop in-memory indexes, dims and pooled container handles so a
+	// clear-cache action takes effect without restarting the app.
+	forgetAllArchiveIndexes()
 	return cleared, nil
 }
 
